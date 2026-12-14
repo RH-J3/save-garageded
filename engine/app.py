@@ -9994,15 +9994,6 @@ class H(BaseHTTPRequestHandler):
             if not here:
                 return self._send(403, {'error': 'forbidden'})
             return self._send(200, extras_phone.link(PORT, TOKEN))
-        if path == '/api/extras/live':                # EXTRAS: live updates (extras_live.py): this computer's own browser only
-            try:
-                here = ipaddress.ip_address(self.client_address[0]).is_loopback
-            except ValueError:
-                here = False
-            if not here:
-                return self._send(403, {'error': 'forbidden'})
-            import extras_live
-            return self._send(200, extras_live.status(sys.modules[__name__]))
         if path in ('/api/extras/read', '/api/extras/vault', '/api/extras/vault/summary'):   # EXTRAS: extras_layer.py (read only)
             q = parse_qs(url.query)
             try:
@@ -10374,34 +10365,6 @@ class H(BaseHTTPRequestHandler):
                 if not isinstance(ids, list) or not ids or len(ids) > 64 or not all(isinstance(i, str) and 0 < len(i) <= 1024 for i in ids):
                     raise Fail('bad_request')
                 return self._send(200, winfirewall.disable_blocks(ids, FW_PROGRAM))
-            if path == '/api/extras/live':             # EXTRAS: live updates (extras_live.py): this computer's own browser only
-                try:
-                    here = ipaddress.ip_address(self.client_address[0]).is_loopback
-                except ValueError:
-                    here = False
-                if not here:
-                    return self._send(403, {'error': 'forbidden'})
-                import extras_live
-                if isinstance(body, dict) and body.get('action') == 'restart':
-                    with LOCK:
-                        if JOB['status'] == 'running' or RESTART.is_set() or not SRV['s']:
-                            raise Fail('busy')
-                        RESTART.set()
-                    self._send(200, {'ok': True})
-                    threading.Thread(target=lambda: (time.sleep(0.3), SRV['s'].shutdown()), daemon=True).start()
-                    return
-                with LOCK:
-                    if JOB['status'] == 'running' and body.get('action') == 'apply':
-                        raise Fail('busy')
-                try:
-                    return self._send(200, extras_live.handle(sys.modules[__name__], body))
-                except extras_live.LiveError as e:
-                    raise Fail(e.code, e.detail) from None
-            if path == '/api/extras/pack':             # EXTRAS: test packs (extras_pack.py): versions of one save into other slots
-                if not isinstance(body, dict) or body.get('selectionId') != STATE['selectionId']:
-                    raise Fail('selection_changed')
-                import extras_pack
-                return self._send(200, extras_pack.start(sys.modules[__name__], body))
             if STATE.get('localEdit'):
                 xbox_multi = STATE.get('xboxCloudSession') and path in ('/api/patch-many', '/api/copy-edits')
                 if path not in ('/api/patch', '/api/preview', '/api/stunt-edits', '/api/cancel', '/api/quit', '/api/network',
