@@ -37,4 +37,56 @@ jobs:
           gh release delete vice-versa-latest --yes --cleanup-tag 2>/dev/null || true
           gh release create vice-versa-latest build_out/release/* --prerelease --target "$GITHUB_SHA" \
             --title "Vice Versa (based on Save Garage $V)" \
-            --notes "Unofficial, modified version of Save Garage by NotHGM (https://github.com/NotHGM/save-garage). PS5 and Xbox, as in Save Garage. Windows: unzip, double-click Start Vice Versa.bat. macOS: unzip, double-click Start Vice Versa.command. Linux: untar, run ./SaveGarage --open. Built from $GITHUB_SHA."
+            --notes "Unofficial, modified version of Save Garage by NotHGM (https://github.com/NotHGM/save-garage). PS5 and Xbox, as in Save Garage. Windows (easiest): download ViceVersa-<version>-windows-app.zip, unzip, open the ViceVersa folder, double-click ViceVersa.exe. Or the windows-x64 zip: unzip, double-click Start Vice Versa.bat. macOS: unzip, double-click Start Vice Versa.command. Linux: untar, run ./SaveGarage --open. Built from $GITHUB_SHA."
+  windows-exe:
+    # EXTRAS: a Windows app to double-click (ViceVersa.exe), built the way scripts/build_windows.bat builds Save Garage's,
+    # added to the same release after the packages above.
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Build
+        shell: cmd
+        run: |
+          set ROOT=%CD%
+          python -m PyInstaller "%ROOT%\engine\main.py" --name ViceVersa --noconsole --onedir --noconfirm --clean ^
+            --icon "%ROOT%\assets\icon.ico" ^
+            --distpath "%ROOT%\build_out\dist" --workpath "%ROOT%\build_out\work" --specpath "%ROOT%\build_out" ^
+            --paths "%ROOT%\engine" ^
+            --add-data "%ROOT%\vendor;vendor" --add-data "%ROOT%\ui;ui" --add-data "%ROOT%\engine\workers;engine\workers" ^
+            --add-data "%ROOT%\engine\xbox_cloud\windows;xbox_cloud/windows" --add-data "%ROOT%\engine\bodysliders.json;." ^
+            --add-data "%ROOT%\NOTICE;." --add-data "%ROOT%\LICENSE;." --add-data "%ROOT%\CREDITS.md;." --add-data "%ROOT%\README.md;." ^
+            --hidden-import app --hidden-import money --hidden-import garlic --hidden-import savedit --hidden-import statnames ^
+            --hidden-import extras_layer --hidden-import extras_cooldowns --hidden-import extras_temper --hidden-import extras_vault --hidden-import extras_scout ^
+            --hidden-import extras_gameslots --hidden-import extras_phone --hidden-import extras_clock --hidden-import extras_compare --hidden-import extras_spec --hidden-import extras_tough ^
+            --hidden-import sqlite3 --hidden-import ipaddress --hidden-import select --hidden-import uuid --hidden-import hashlib ^
+            --hidden-import tempfile --hidden-import argparse --hidden-import contextlib --hidden-import stat --hidden-import zipfile ^
+            --hidden-import runpy --hidden-import urllib.parse ^
+            --hidden-import xbox_cloud.controller --hidden-import xbox_cloud.native_bridge --hidden-import xbox_cloud.storage --hidden-import xbox_cloud.transport ^
+            --collect-all cryptography --collect-all psutil
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          if (-not (Get-ChildItem -Recurse build_out\dist\ViceVersa -Filter bodysliders.json)) { throw 'bodysliders.json missing' }
+          $env:SAVEGARAGE_NO_BROWSER = '1'
+          $p = Start-Process -FilePath build_out\dist\ViceVersa\ViceVersa.exe -PassThru
+          Start-Sleep 25
+          $r = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:7283/"
+          if ($r.Content -notmatch '<title>Vice Versa') { throw 'page did not load' }
+          $r = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:7283/extras-main.js"
+          if ($r.StatusCode -ne 200) { throw "extras-main.js $($r.StatusCode)" }
+          Stop-Process -Id $p.Id -Force
+      - name: Zip and upload
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $v = [regex]::Match((Get-Content engine\app.py -Raw), "VERSION = '([^']+)'").Groups[1].Value
+          $z = "ViceVersa-$v-windows-app.zip"
+          Compress-Archive -Path build_out\dist\ViceVersa -DestinationPath $z
+          gh release upload vice-versa-latest $z --clobber

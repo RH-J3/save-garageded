@@ -39,6 +39,7 @@ Vice Versa never checks for or installs Save Garage updates (they would replace 
 Everything in Extras is experimental. **Keep a backup of every save you edit.** Adding parts by code isn't an
 official Save Garage option, and a wrong part can stop a car from loading. Edit a manual save, never the Autosave.
 
+- Windows 10/11, easiest: `ViceVersa-<version>-windows-app.zip`. Unzip it, open the ViceVersa folder and double-click `ViceVersa.exe`. No Python needed.
 ## Download
 
 The [Releases page](https://github.com/RH-J3/save-garageded/releases/tag/vice-versa-latest) has the same packages Save Garage ships, for PS5 and Xbox alike:
