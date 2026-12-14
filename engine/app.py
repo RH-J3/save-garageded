@@ -9,10 +9,12 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, quote, unquote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import money, garlic, garlicstats, savedit, updater, slotreuse, savetimes, gtatitles, drafts, slotnotes
+import removedsaves
 import poolrouting
 import winpath
 import saveline
 import winfirewall
+import stdfds
 import sendtool
 import models3d
 import pagecheck
@@ -50,7 +52,7 @@ elif os.name == 'nt':
     GT_DIR = Path(os.environ.get('APPDATA', '')) / 'garlic-transfer'
 else:
     GT_DIR = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'garlic-transfer'
-VERSION = '1.60.0'
+VERSION = '1.60.1'
 # the 3D models' grant (engine/assetgrant.py, 1.57.0): asked of savegarage.dev's relay when the page first wants them
 ASSET_GRANTS = assetgrant.Grants(version=VERSION)
 # The ports the PS5's Data Transfer is offered when it pairs and when a save is sent back: TCP 1004 (control), TCP 1005
@@ -94,6 +96,8 @@ PORT =int(os.environ.get('SAVEGARAGE_PORT', '7283'))          # 7283 spells SAVE
 BIND = os.environ.get('SAVEGARAGE_HOST', '127.0.0.1')
 ALLOW_NETS = [ipaddress.ip_network(n.strip(), strict=False) for n in os.environ.get('SAVEGARAGE_ALLOW', '127.0.0.0/8').split(',') if n.strip()]
 OK_HOSTS = ['127.0.0.1', 'localhost'] + ([BIND] if BIND not in ('', '0.0.0.0', '127.0.0.1', 'localhost') else [])
+import extras_phone                              # EXTRAS: phone mode (extras_phone.py), off unless SAVEGARAGE_EXTRAS_PHONE=1
+OK_HOSTS += [h for h in extras_phone.extra_hosts() if h not in OK_HOSTS]
 # The desktop apps start the engine on a random port with a session token in SAVEGARAGE_TOKEN. Every request must then
 # carry it: the app's own calls as the X-SaveGarage-Token header, the page as the cookie that GET /?sg_token=<token>
 # sets (in the app's window or in the default browser). Other users of this computer, and programs that weren't given
@@ -779,6 +783,10 @@ def write_private(path, text):
     writable by its owner only (mode 600; on Windows the per-user data folder keeps it to the user)."""
     path = Path(path)
     tmp = path.with_name('%s.%s.tmp' % (path.name, secrets.token_hex(4)))
+    # GitHub #374 (macOS 10.12): with stdin, stdout or stderr closed, the file would be opened as descriptor 0, 1 or 2,
+    # and anything printed meanwhile (a child's output, a stack dump) would land in it: a config.json that wasn't JSON.
+    # stdfds.repair (main.py runs it at start) points a closed one at os.devnull first, so the file never gets one.
+    stdfds.repair()
     fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0), 0o600)
     try:
         with os.fdopen(fd, 'wb') as f:
@@ -805,20 +813,99 @@ def write_private(path, text):
             pass
 
 
+# 1.60.1 (GitHub #374, macOS 10.12): a config.json that isn't valid JSON (text written into it by something else, a
+# file cut short) made every save_config refuse, while start-up ignored it, so signing in failed with not_saved for
+# good. Such a file is now moved aside as config.json.broken-<time> (the newest CONFIG_BROKEN_KEEP are kept, for a
+# report) and a new one written from the settings Save Garage still holds (CFG: what it read at start-up and saved
+# since). CONFIG_NOTE: the Show details line that says so, for the Sign in step (state garlic.configNote).
+CONFIG_BROKEN_KEEP = 3
+CONFIG_NOTE = {'line': None}
+
+
+def set_aside_config(path, why):
+    """Move an unreadable config.json aside as config.json.broken-<YYYYmmdd-HHMMSS>, keep the newest CONFIG_BROKEN_KEEP
+    of those, log it (no path, the name only) and return the new name. An OSError is the caller's."""
+    def order(q):                               # (time, n): config.json.broken-<time>[-<n>], oldest first
+        m = re.search(r'\.broken-(\d{8}-\d{6})(?:-(\d+))?$', q.name)
+        return (m.group(1), int(m.group(2) or 1)) if m else ('', 0)
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    had = sorted(path.parent.glob(path.name + '.broken-*'), key=order)
+    n = max([order(q)[1] + 1 for q in had if order(q)[0] == stamp] or [1])
+    dest = path.with_name('%s.broken-%s%s' % (path.name, stamp, '-%d' % n if n > 1 else ''))
+    while os.path.lexists(str(dest)):
+        n += 1
+        dest = path.with_name('%s.broken-%s-%d' % (path.name, stamp, n))
+    os.replace(str(path), str(dest))
+    for old in sorted(path.parent.glob(path.name + '.broken-*'), key=order)[:-CONFIG_BROKEN_KEEP]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+    line = ('Settings: the old settings file (config.json in the Save Garage data folder) was unreadable (%s), so it '
+            'was set aside as %s and a new one was written with the %d settings Save Garage still had.'
+            % (why, dest.name, len(CFG)))
+    CONFIG_NOTE['line'] = line
+    log(line)
+    print(line, file=sys.stderr, flush=True)
+    return dest.name
+
+
+def config_write_cause(e, path=None):
+    """Why config.json couldn't be read or written (an OSError), for the sign-in card and Show details: {'cause':
+    'disk_full' | 'read_only' | 'not_owner' | 'folder_not_writable' | 'file_not_writable' | 'denied' | 'other',
+    'line': the Show details line}. Names the errno, never a path (the user name is in it): "the Save Garage data
+    folder". not_owner: the folder or the file belongs to another user (POSIX st_uid, made with sudo)."""
+    path = Path(path or DATA / 'config.json')
+    folder = path.parent
+    name = errno.errorcode.get(e.errno, 'errno %s' % e.errno) if isinstance(e.errno, int) else type(e).__name__
+    cause, why = 'other', 'an error the system gave'
+    uid = os.getuid() if hasattr(os, 'getuid') else None
+    if e.errno in DISK_FULL_ERRNO or getattr(e, 'winerror', None) in DISK_FULL_WINERROR:
+        cause, why = 'disk_full', 'the drive that holds the Save Garage data folder is full'
+    elif e.errno == errno.EROFS:
+        cause, why = 'read_only', 'the drive that holds the Save Garage data folder is read-only'
+    elif e.errno in DENIED_ERRNO or isinstance(e, PermissionError):
+        cause, why = 'denied', 'the system refused it (an antivirus or a privacy setting can do that)'
+        for p, what in ((folder, 'the Save Garage data folder'), (path, 'its settings file (config.json)')):
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            if uid is not None and st.st_uid != uid:
+                cause = 'not_owner'
+                why = ('%s belongs to another user (uid %d, Save Garage runs as uid %d), as when Save Garage was '
+                       'started once with sudo or as an administrator' % (what, st.st_uid, uid))
+                break
+        else:
+            if folder.exists() and not os.access(str(folder), os.W_OK):
+                cause, why = 'folder_not_writable', 'the Save Garage data folder isn\'t writable'
+            elif path.exists() and not os.access(str(path), os.R_OK | os.W_OK):
+                cause, why = 'file_not_writable', 'its settings file (config.json) isn\'t readable and writable'
+    return {'cause': cause, 'line': 'Settings: config.json in the Save Garage data folder couldn\'t be saved (%s): %s.'
+            % (name, why)}
+
+
 def save_config(remove=(), **changes):
     """Save settings to config.json in the data folder (written by write_private, mode 600: it can hold the sign-in),
-    keeping what else it holds (serverUrl, proxy, autoUpdate, garlicSaves, ...). remove: entries to take out."""
+    keeping what else it holds (serverUrl, proxy, autoUpdate, garlicSaves, ...). remove: entries to take out. A file
+    that isn't valid JSON (or not an object) is set aside (set_aside_config) and replaced by the settings in CFG; one
+    that can't be read or written raises its OSError (config_write_cause says why)."""
     path = DATA / 'config.json'
     with LOCK:
+        bad = None
         try:
             cur = json.loads(path.read_text('utf-8'))
         except FileNotFoundError:
             cur = {}
         except ValueError:
-            raise Fail('internal', 'data/config.json is not valid JSON, so it was left as it is')
-        if not isinstance(cur, dict):
-            raise Fail('internal', 'data/config.json is not a JSON object, so it was left as it is')
-        if not changes and not any(k in cur for k in remove):
+            bad = 'not valid JSON'
+        else:
+            if not isinstance(cur, dict):
+                bad = 'not a JSON object'
+        if bad:
+            set_aside_config(path, bad)
+            cur = dict(CFG)                     # what Save Garage read at start-up and saved since
+        elif not changes and not any(k in cur for k in remove):
             return                              # nothing to change: the file is left as it is
         cur.update(changes)
         for k in remove:
@@ -881,7 +968,7 @@ SRV = {'s': None}
 
 STATE = {'console': None, 'paired': False, 'pairingStatus': 'unpaired', 'session': None, 'user': None, 'entryId': None, 'title': None, 'fileCount': 0,
          'slots': [], 'skipped': [], 'users': [], 'readyToUpload': False, 'network': None, 'reuseSummary': None,
-         'platform': None, 'encrypted': None, 'titleCopy': None}
+         'platform': None, 'encrypted': None, 'titleCopy': None, 'removedSaves': []}
 JOB = {'id': 0, 'kind': None, 'status': 'idle', 'stage': None, 'needPower': False, 'progress': None, 'error': None, 'hint': None, 'accounts': None,
        'wait': None, 'log': [], 'backup': [], 'crypto': {}}
 CHOICE = {'event': threading.Event(), 'owner': None, 'title': None}   # the PS5 account and GTA VI copy picked on the download page
@@ -1071,8 +1158,29 @@ def scrub(msg):
     s = str(msg)
     for path, short in ((str(DATA), '<data>'), (HOME, '~')):
         if len(path) > 3:
-            s = s.replace(path, short)
+            # internalopen-160: a repr() doubles a Windows path's backslashes, so that spelling is replaced too
+            for p in dict.fromkeys((path, path.replace('\\', '\\\\'))):
+                s = s.replace(p, short)
+    s = USER_DIR_RE.sub(r'\1<user>', s)          # any other user's folder named (C:\Users\<name>, /home/<name>)
     return CONSOLE_DIR_RE.sub(r'\1<console>', s)
+
+
+USER_DIR_RE = re.compile(r'(?i)((?:\b[A-Z]:(?:\\\\|\\|/)+(?:Users|Documents and Settings)|/home|/Users)(?:\\\\|\\|/)+)'
+                         r'(?!<user>)[^\\/\s"\'<>]+')
+
+
+def internal_detail(e, step):
+    """internalopen-160: Show details for an 'internal' answer, so the next report says what failed: the step (the
+    request or the job), the exception's class, the function and file of Save Garage where it was raised (no folder),
+    then its text; scrubbed (no data folder, home folder, user name or console ID) and at most 300 characters."""
+    where = ''
+    try:
+        tb = traceback.extract_tb(e.__traceback__) if e.__traceback__ is not None else []
+        if tb:
+            where = ' in %s (%s:%d)' % (tb[-1].name, os.path.basename(tb[-1].filename), tb[-1].lineno or 0)
+    except Exception:
+        pass
+    return scrub('%s: %s%s: %r' % (step, type(e).__name__, where, e))[:300]
 
 
 def log(msg):
@@ -2253,10 +2361,10 @@ def start_job(kind, fn, slots=None):
     def internal(e):                            # an error with no code: its traceback, unless the clock explains it
         log_traceback(e)
         if garlic.clock_refused_since(t0) is not None:
-            return failed('internal', repr(e))
+            return failed('internal', internal_detail(e, kind))
         with LOCK:
             if mine():
-                JOB.update(status='error', error={'code': 'internal', 'detail': scrub(repr(e))[:300]}, needPower=False, accounts=None)
+                JOB.update(status='error', error={'code': 'internal', 'detail': internal_detail(e, kind)}, needPower=False, accounts=None)
 
     def run():
         try:
@@ -2527,8 +2635,9 @@ def run_tool(args, timeout=120):
 # most garlic.SIGNIN_RETRY_MAX s), until: then when that wait ends. retryAt: after a sign-in GarlicSaves rate-limited,
 # the time.monotonic() before which Sign in asks GarlicSaves for nothing (its Retry-After, else SIGNIN_RATE_GUARD): a
 # press GarlicSaves turns away counts against this network's allowance, and can keep the limit on.
+# cause: for not_saved, why config.json couldn't be saved (config_write_cause: the card's steps follow it, GitHub #374).
 SIGNIN = {'run': 0, 'status': 'idle', 'code': None, 'link': None, 'until': None, 'error': None, 'http': None, 'detail': None,
-          'stop': None, 'retryAt': None}
+          'stop': None, 'retryAt': None, 'cause': None}
 SIGNIN_RATE_GUARD = 60
 # the jobs that go through GarlicSaves (the key relay, decrypt, encrypt): refused with not_signed_in without a key
 NEEDS_SIGNIN = ('/api/pair', '/api/download', '/api/retry-decrypt', '/api/patch', '/api/patch-many', '/api/upload', '/api/cloud-fix',
@@ -2551,10 +2660,10 @@ def signin_start():
     threading.Thread(target=signin_run, args=(run, stop), daemon=True).start()
 
 
-def signin_end(run, status, error=None, http=None, detail=None, wait=None):
+def signin_end(run, status, error=None, http=None, detail=None, wait=None, cause=None):
     with LOCK:
         if SIGNIN['run'] == run:
-            SIGNIN.update(status=status, code=None, link=None, until=None, error=error, http=http,
+            SIGNIN.update(status=status, code=None, link=None, until=None, error=error, http=http, cause=cause,
                           detail=scrub(detail)[:1200] if detail else None,
                           retryAt=time.monotonic() + (SIGNIN_RATE_GUARD if wait is None else wait) if error == 'rate_limited' else None)
 
@@ -2590,8 +2699,12 @@ def signin_run(run, stop):
             return                              # cancelled while the last answer came: its key isn't kept
         try:
             keep_signin(got)
-        except (Fail, OSError):                 # config.json couldn't be written: nothing is kept
-            signin_end(run, 'error', 'not_saved')
+        except (Fail, OSError) as e:            # config.json couldn't be written: nothing is kept
+            why = config_write_cause(e) if isinstance(e, OSError) else {'cause': 'other', 'line': None}
+            if why['line']:                     # GitHub #374: why, for Show details and the card's steps
+                log(why['line'])
+                print(why['line'], file=sys.stderr, flush=True)
+            signin_end(run, 'error', 'not_saved', detail=why['line'], cause=why['cause'])
             return
         SIGNIN.update(status='done', code=None, link=None, until=None, error=None, http=None, detail=None)
     account_check()                             # the account's name and Priority, for the Sign in step
@@ -2809,7 +2922,10 @@ def garlic_state():
                        'waitLeft': max(0, math.ceil(s['until'] - now)) if cooling and s['until'] else None,
                        'retryIn': max(0, math.ceil(s['retryAt'] - now)) or None
                        if s['status'] == 'error' and s['error'] == 'rate_limited' and s['retryAt'] else None,
-                       'error': s['error'], 'http': s['http'], 'detail': s['detail'] if s['status'] == 'error' else None}}
+                       'error': s['error'], 'http': s['http'], 'detail': s['detail'] if s['status'] == 'error' else None,
+                       'cause': s.get('cause') if s['status'] == 'error' else None},
+            # 1.60.1 (GitHub #374): an unreadable config.json was set aside (set_aside_config), for Show details
+            'configNote': CONFIG_NOTE['line']}
 
 
 def garlic_health():
@@ -3113,7 +3229,7 @@ def _select_console(c):
     with LOCK:
         STATE['console'] = {'host': c['host'], 'name': c['name'], 'hostId': c['hostId'], 'firmware': c['firmware']}
         STATE.update(session=None, slots=[], skipped=[], users=[], readyToUpload=False, user=None, entryId=None, reuseSummary=None,
-                     titleCopy=None)
+                     titleCopy=None, removedSaves=[])
         remember_console(STATE['console'])
         refresh_paired()
         try:
@@ -4785,11 +4901,13 @@ def _decrypt_download(sess, lib, entry_id, owner, uname, title, imgs, reuse_sour
     waiting = len(slots) - len(ready)
     if waiting:
         log('%d of %d saves decrypted; the others are decrypted when you open them' % (len(ready), len(slots)))
+    slots, skipped, removed = split_removed(sess, slots, skipped)
     with LOCK:
         STATE['reuseSummary'] = {'decrypted': reused, 'total': len(slots) + len(skipped),
                                  'sourceDate': reuse_source, 'localGroup': bool(local_group)}
         STATE.update(selectionId=secrets.token_hex(12), session=str(sess), user={'id': owner, 'name': uname}, entryId=entry_id, title=title, slots=slots, skipped=skipped,
-                     users=ps5_users(lib), readyToUpload=False, fileCount=len(imgs), titleCopy=title_copy(lib, title))
+                     users=ps5_users(lib), readyToUpload=bool(removed), fileCount=len(imgs), titleCopy=title_copy(lib, title),
+                     removedSaves=removed)
     remember_recovery(None)
     stage('ready')
     nxt = prefetch_choice(slots)
@@ -5171,6 +5289,114 @@ def job_retry_decrypt():
     _decrypt_download(sess, lib, p['entryId'], p['owner'], p['userName'], p['title'], imgs)
 
 
+# ---------------- a save taken out of the send-back (1.60.1, engine/removedsaves.py) ----------------
+# Discord #support (flexstore., macOS, 12-13 Dec 2026): one save of seven crashed the game after a car edit, and every
+# send-back, and every older download opened again, carried it back to the PS5. The PS5 takes a send-back only once its
+# GTA VI save is deleted, so it then holds exactly the saves sent: a save left out here is gone from the PS5 after the
+# send. Nothing of the download is changed (removedsaves.py says why); state.removedSaves lists what is out.
+def split_removed(sess, slots, skipped):
+    """(slots, skipped, removed) for a download being opened: the saves the player took out of its send-back
+    (removedsaves.records) moved out of slots and skipped into removed, [{'file', 'removedAt', 'slot' or 'skip': the
+    entry it came from}]. A record whose save isn't in the download is left alone."""
+    recs = {r['file']: r for r in removedsaves.records(sess)}
+    if not recs:
+        return slots, skipped, []
+    removed = []
+    for kind, rows in (('slot', slots), ('skip', skipped)):
+        for x in rows:
+            if x.get('file') in recs:
+                removed.append({'file': x['file'], 'removedAt': recs[x['file']].get('removedAt'), kind: x})
+    out = {r['file'] for r in removed}
+    removed.sort(key=lambda r: r['file'])
+    return [x for x in slots if x.get('file') not in out], [x for x in skipped if x.get('file') not in out], removed
+
+
+def removed_public(removed):
+    """state.removedSaves for the page: [{'file', 'inner', 'subtitle', 'savedAt', 'removedAt', 'skipped'}]."""
+    out = []
+    for r in removed or []:
+        x = r.get('slot') or r.get('skip') or {}
+        out.append({'file': r['file'], 'inner': x.get('inner') or inner_name(r['file']), 'subtitle': x.get('subtitle') or '',
+                    'savedAt': x.get('savedAt'), 'removedAt': r.get('removedAt'), 'skipped': 'skip' in r})
+    return out
+
+
+def _removal_open(selection_id):
+    """The open download, for a removal or a put back: refused while a job runs, for a file opened on its own (no
+    download), and for a page that shows something else (selection_changed). Call with LOCK held."""
+    if JOB['status'] == 'running':
+        raise Fail('busy')
+    if not STATE.get('session') or STATE.get('localEdit') or not STATE.get('user'):
+        raise Fail('no_session')
+    if selection_id != STATE.get('selectionId'):
+        raise Fail('selection_changed')
+    return Path(STATE['session'])
+
+
+def remove_save(name, selection_id):
+    """Take the manual save name out of the open download's send-back (POST /api/remove-save). Refused: the Autosave
+    (remove_autosave), the last story save (remove_last_save), a name that isn't a save of the download (bad_slot)."""
+    with LOCK:
+        sess = _removal_open(selection_id)
+        story = [x['file'] for x in STATE['slots']] + [x['file'] for x in STATE.get('skipped') or []]
+        entry = any_slot(name) if isinstance(name, str) else None
+        kind = 'slot' if entry else 'skip'
+        entry = entry or next((x for x in STATE.get('skipped') or [] if x.get('file') == name), None)
+        try:
+            rec = removedsaves.remove(sess, name, story if entry else [],
+                                      {'inner': (entry or {}).get('inner'), 'title': (entry or {}).get('subtitle'),
+                                       'savedAt': (entry or {}).get('savedAt')})
+        except removedsaves.Refused as e:
+            raise Fail(e.code, e.detail)
+        if kind == 'slot':
+            STATE['slots'] = [x for x in STATE['slots'] if x is not entry]
+            if entry.get('decrypt'):            # a decrypt of it ends unseen now: it comes back waiting to be decrypted
+                entry = dict(waiting_slot(name), savedAt=entry.get('savedAt'))
+        else:
+            STATE['skipped'] = [x for x in STATE['skipped'] if x is not entry]
+        STATE['removedSaves'] = sorted((STATE.get('removedSaves') or []) + [{'file': name, 'removedAt': rec['removedAt'],
+                                                                              kind: entry}], key=lambda r: r['file'])
+        STATE['readyToUpload'] = True           # the send-back now differs from what the PS5 has
+        CACHE.clear()
+    log('%s taken out of the send-back of this download (kept on this computer; Put it back undoes it).' % name)
+
+
+def put_back_save(name, selection_id):
+    """Put a save taken out of the open download's send-back back in (POST /api/put-back-save)."""
+    with LOCK:
+        sess = _removal_open(selection_id)
+        r = next((x for x in STATE.get('removedSaves') or [] if x['file'] == name), None) if isinstance(name, str) else None
+        if r is None:
+            raise Fail('bad_slot')
+        try:
+            removedsaves.put_back(sess, name)
+        except removedsaves.Refused as e:
+            raise Fail(e.code, e.detail)
+        STATE['removedSaves'] = [x for x in STATE['removedSaves'] if x is not r]
+        if r.get('slot'):
+            STATE['slots'] = sorted(STATE['slots'] + [r['slot']], key=lambda x: x['file'])
+        elif r.get('skip'):
+            STATE['skipped'] = sorted((STATE.get('skipped') or []) + [r['skip']], key=lambda x: x['file'])
+        CACHE.clear()
+    log('%s put back in the send-back of this download.' % name)
+
+
+def send_assets(sess, lib, entry_id, up):
+    """The transfer library job_upload sends from: lib, or without the saves taken out of the send-back
+    (removedsaves.send_library, a copy at upload/send-lib)."""
+    out = removedsaves.names(sess)
+    if not out:
+        return lib
+    try:
+        assets, left = removedsaves.send_library(lib, entry_id, out, Path(up) / 'send-lib')
+    except removedsaves.Refused as e:
+        raise Fail(e.code, e.detail)
+    if left:
+        log('Left out of this send-back, as you chose: %s. The PS5 gets the other saves; delete the GTA VI save on the '
+            'PS5 first, as always, so the save left out isn\'t kept there.' % ', '.join(left))
+    return assets
+
+
 def restore_session(selected_session=None):
     """After a restart, pick up the latest download so the power button doesn't have to be pressed again, or the recovery
     made from one that was in use (active-recovery.txt). Reads local files only. That automatic restore skips what
@@ -5271,11 +5497,13 @@ def restore_session(selected_session=None):
         savetimes.fill_from_headers(slots + skipped, lib, entry_id)
     except Exception as exc:
         log('Could not read when the saves were written: %r' % exc)
+    slots, skipped, removed = split_removed(sess, slots, skipped)     # 1.60.1: the saves the player took out of the send
     with LOCK:
         STATE.update(selectionId=secrets.token_hex(12), session=str(sess), user={'id': owner, 'name': names.get(owner.lower(), 'user')}, entryId=entry_id, title=title,
-                     slots=slots, skipped=skipped, users=ps5_users(lib), readyToUpload=any(s['modified'] for s in slots),
+                     slots=slots, skipped=skipped, users=ps5_users(lib),
+                     readyToUpload=any(s['modified'] for s in slots) or bool(removed),
                      fileCount=len(list((lib / 'Saves' / owner / title).glob('sdimg_*'))), reuseSummary=None,
-                     titleCopy=title_copy(lib, title))
+                     titleCopy=title_copy(lib, title), removedSaves=removed)
     if selected_session:
         remember_recovery(recovery)
     log('restored session ' + sess.name)
@@ -5673,6 +5901,14 @@ def patch_edits(body):
         if not isinstance(body['mmChar'], dict):
             raise ValueError('mmChar must be an object')
         edits['mmChar'] = body['mmChar']
+    if body.get('extrasGameSlots'):              # EXTRAS: forced-look test lab (extras_gameslots.py, experimental)
+        if not isinstance(body['extrasGameSlots'], dict):
+            raise ValueError('extrasGameSlots must be an object')
+        edits['extrasGameSlots'] = body['extrasGameSlots']
+    if body.get('extras'):                       # EXTRAS: the Extras layer (extras_layer.py: cooldowns, experimental)
+        if not isinstance(body['extras'], dict):
+            raise ValueError('extras must be an object')
+        edits['extras'] = body['extras']
     if body.get('garage'):                      # the Garage section's cars and properties (garage.py)
         if not isinstance(body['garage'], dict):
             raise ValueError('garage must be an object')
@@ -5957,7 +6193,7 @@ def patch_finish(ready):
 LOCAL_PREVIOUS = {}
 SAVED_AT = 'saved-at.txt'                       # in a decrypted-edits folder: when the PS5 wrote the save (open_decrypted)
 SESSION_FIELDS = ('session', 'slots', 'user', 'users', 'title', 'fileCount', 'selectionId',
-                  'entryId', 'readyToUpload', 'skipped', 'reuseSummary', 'platform', 'encrypted', 'titleCopy')
+                  'entryId', 'readyToUpload', 'skipped', 'reuseSummary', 'platform', 'encrypted', 'titleCopy', 'removedSaves')
 
 
 def open_decrypted(filename, data, subtitle='', platform=None, saved_at=None, encrypted=None, in_job=False, note_key=None):
@@ -6005,7 +6241,7 @@ def open_decrypted(filename, data, subtitle='', platform=None, saved_at=None, en
         LOCAL_PREVIOUS.update({key: STATE.get(key) for key in SESSION_FIELDS})
         STATE.update(localEdit=True, session=str(dest), slots=[slot], user=None, users=[], title=None, fileCount=1,
                      selectionId=secrets.token_hex(12), entryId=None, readyToUpload=False, skipped=[], reuseSummary=None,
-                     platform=public, encrypted=enc, titleCopy=None)
+                     platform=public, encrypted=enc, titleCopy=None, removedSaves=[])
         CACHE.clear()
 
 
@@ -6233,7 +6469,8 @@ def close_decrypted(selection):
 
 def _clear_session_fields(target):
     target.update(session=None, slots=[], skipped=[], readyToUpload=False, user=None, entryId=None,
-                  title=None, fileCount=0, reuseSummary=None, selectionId=secrets.token_hex(12), titleCopy=None)
+                  title=None, fileCount=0, reuseSummary=None, selectionId=secrets.token_hex(12), titleCopy=None,
+                  removedSaves=[])
 
 
 def _inside(target, root):
@@ -7004,7 +7241,7 @@ def job_recover(name, selection_id, data):
     with tempfile.TemporaryDirectory(prefix='.recovery-', dir=source_snapshot(sess).parent) as scratch:
         dest = Path(scratch) / 'session'
         dest.mkdir()
-        for folder in ('lib', 'orig', 'before-recovery'):
+        for folder in ('lib', 'orig', 'before-recovery', removedsaves.FOLDER):   # removed/: the saves left out (1.60.1)
             if (sess / folder).exists():
                 shutil.copytree(sess / folder, dest / folder)
         if (sess / 'dec').exists():
@@ -7063,6 +7300,10 @@ def job_recover(name, selection_id, data):
             for s in slots:
                 if not s.get('decrypt'):        # a save not decrypted yet has no folder (1.56.0)
                     s['dir'] = str(final / 'dec' / s['file'])
+            for r in STATE.get('removedSaves') or []:   # 1.60.1: a save taken out of the send, its folder in the copy
+                s = r.get('slot')
+                if s and not s.get('decrypt') and (dest / 'dec' / s['file']).is_dir():
+                    s['dir'] = str(final / 'dec' / s['file'])
             (dest / 'recovery-source.json').write_text(json.dumps({     # created: when, for the restore window and the order
                 'from': hashlib.sha256(str(sess).encode()).hexdigest()[:24], 'slot': name, 'created': round(time.time(), 3)}),
                 encoding='utf-8')
@@ -7090,6 +7331,8 @@ def job_restore(slot_file=None):
     targets = [s for s in STATE['slots'] if slot_file is None or s['file'] == slot_file]
     if not targets:
         raise Fail('bad_slot')
+    if slot_file is None:                       # 1.60.1: a save taken out of the send forgets its edits too, as it comes back
+        targets += [r['slot'] for r in STATE.get('removedSaves') or [] if r.get('slot') and not r['slot'].get('decrypt')]
     for s in targets:
         if s['modified']:
             run_tool(['poc.dt_local_saves', 'import', str(sess / 'lib'), str(STATE['entryId']), s['file'], str(sess / 'orig' / s['file'])])
@@ -7348,8 +7591,8 @@ def remember_ipv4(c, worked=False):
         cur[host] = {'at': old.get('at') or int(time.time()), 'worked': bool(worked or old.get('worked'))}
     try:
         save_config(sendIpv4=cur)
-    except Fail:
-        CFG['sendIpv4'] = cur                  # an unreadable config.json: remembered until Save Garage closes
+    except (Fail, OSError):
+        CFG['sendIpv4'] = cur                  # a config.json that can't be written: remembered until Save Garage closes
 
 
 def forget_ipv4(c):
@@ -7360,7 +7603,7 @@ def forget_ipv4(c):
         cur = {k: v for k, v in (CFG.get('sendIpv4') or {}).items() if k != host}
     try:
         save_config(sendIpv4=cur) if cur else save_config(remove=('sendIpv4',))
-    except Fail:
+    except (Fail, OSError):
         CFG['sendIpv4'] = cur
     return True
 
@@ -7400,8 +7643,8 @@ def remember_ipv6_answer(c, link_local):
         cur[host] = rec
     try:
         save_config(ipv6Answer=cur)
-    except Fail:
-        CFG['ipv6Answer'] = cur                # an unreadable config.json: remembered until Save Garage closes
+    except (Fail, OSError):
+        CFG['ipv6Answer'] = cur                # a config.json that can't be written: remembered until Save Garage closes
 
 
 GLOBAL_IPV6 = ipaddress.ip_network('2000::/3')   # global unicast; fc00::/7 (fd...) is local-only (#291)
@@ -7694,7 +7937,11 @@ def job_upload(target=None, ipv4=False, global_ipv6=False, overwrite=False):
     user, entry_id = STATE['user'], STATE['entryId']
     if target and target.lower() != str(user['id']).lower():
         entry_id, user = copy_to_user(sess, lib, entry_id, target.lower())
-    run_tool(['poc.dt_metadata', '--output', str(up / 'generated-metadata.db'), '--user-id', user['id'], '--assets', str(lib),
+    assets = send_assets(sess, lib, entry_id, up)   # 1.60.1: without the saves the player took out
+    if overwrite and assets != lib:
+        log('Try replacing without deleting is on: a save taken out of this send may stay on the PS5. Delete the GTA VI save on '
+            'the PS5 first to be sure it goes.')
+    run_tool(['poc.dt_metadata', '--output', str(up / 'generated-metadata.db'), '--user-id', user['id'], '--assets', str(assets),
               '--user-name', user['name'], '--manifest-output', str(up / 'generated-upload-manifest.json'),
               '--source', str(lib / 'Transfer-Metadata' / 'metadata.db'), '--entry-id', str(entry_id)])
     if overwrite:
@@ -7709,7 +7956,7 @@ def job_upload(target=None, ipv4=False, global_ipv6=False, overwrite=False):
     completed = set()
     if not total:
         raise Fail('upload_incomplete', 'empty manifest')
-    env = {'DT_METADATA': str(up / 'generated-metadata.db'), 'DT_ASSETS': str(lib), 'DT_MANIFEST': str(up / 'generated-upload-manifest.json'),
+    env = {'DT_METADATA': str(up / 'generated-metadata.db'), 'DT_ASSETS': str(assets), 'DT_MANIFEST': str(up / 'generated-upload-manifest.json'),
            'DT_UPLOAD_KIND': 'save', 'DT_LOG': str(up / 'dt-source.log'), 'DT_PAIRING_PREFIX': str(prefix_path()), 'DT_EXPECTED_HOST_ID': c['hostId'],
            'DT_AUTO_POWER': '1', 'DT_PORT': str(DT_PORTS['command']), 'DT_DATA_PORT': str(DT_PORTS['data']),
            'DT_DISCOVERY_PORT': str(DT_PORTS['discovery']), "DT_HOST_NAME": "Save Garage",
@@ -8262,6 +8509,7 @@ def public_state(polling=False):
                 if active.parent.name == 'recoveries':
                     s['snapshot']['recovery'] = recovery_key(active)
         s.pop('session', None)
+        s['removedSaves'] = removed_public(STATE.get('removedSaves'))     # 1.60.1: taken out of the send-back
         s['hasSession'] = bool(STATE['session'])
         # 1.60.0 (nostory-160): nothing to send open (no download, or one without edits saved): the download to send
         # instead, for a player who already deleted the PS5's save
@@ -9337,7 +9585,7 @@ class H(BaseHTTPRequestHandler):
             coded = os_fail(e)                  # a full drive, the data folder refused (1.57.0)
             if coded is not None:
                 return self._send_fail(coded)
-            return self._send(500, {'error': 'internal', 'detail': scrub(repr(e))[:300]})
+            return self._send(500, {'error': 'internal', 'detail': self._why(e)})
 
     def _enc(self, method, url, n=0):
         """The /api/local-enc/ endpoints (docs/API.md, "Encrypted PS5 saves"). EXPERIMENTAL. This computer only: every
@@ -9366,7 +9614,7 @@ class H(BaseHTTPRequestHandler):
             coded = os_fail(e)                  # a full drive, the data folder refused (1.57.0)
             if coded is not None:
                 return self._send_fail(coded)
-            return self._send(500, {'error': 'internal', 'detail': scrub(repr(e))[:300]})
+            return self._send(500, {'error': 'internal', 'detail': self._why(e)})
 
     def _send_fail(self, e):
         """A Fail as the request's answer (409): its code and detail, and for disk_full the bytes free and needed."""
@@ -9388,7 +9636,10 @@ class H(BaseHTTPRequestHandler):
             return False
         REQUEST.loopback = client.is_loopback
         path = urlsplit(self.path).path
-        if not client.is_loopback and (path.startswith(('/api/local-', '/api/xbox-cloud/', '/api/worker/', '/api/mymods/hq')) or path in
+        phone = extras_phone.phone_ok(client, path, getattr(self, 'command', ''), ALLOW_NETS, bool(TOKEN), lambda: self._has_token())   # EXTRAS
+        if phone:
+            REQUEST.loopback = True                 # EXTRAS: the token-carrying phone is treated like this computer
+        if not client.is_loopback and not phone and (path.startswith(('/api/local-', '/api/xbox-cloud/', '/api/worker/', '/api/mymods/hq')) or path in
                 ('/api/open-history', '/api/recover-slot', '/api/offline-backups', '/api/open-backup-slot', '/api/signout')
                 or (getattr(self, 'command', '') == 'POST' and path.startswith('/api/outfit-art'))   # writes to the data folder
                 or (STATE.get('localEdit') and path.startswith('/api/'))):
@@ -9429,13 +9680,44 @@ class H(BaseHTTPRequestHandler):
         if not self._local_only(token=False) or not secrets.compare_digest(given.encode('utf-8', 'replace'), TOKEN.encode('ascii')):
             return self._send(403, {'error': 'forbidden'})
         self.send_response(303)
-        self.send_header('Location', '/')
-        self.send_header('Set-Cookie', '%s=%s; Path=/; HttpOnly; SameSite=Strict' % (COOKIE, TOKEN))
+        self.send_header('Location', '/')               # EXTRAS: the Extras tools live in the main app now (Extras)
+        self.send_header('Set-Cookie', '%s=%s; Path=/; HttpOnly; SameSite=Strict%s' % (COOKIE, TOKEN, '; Max-Age=31536000' if extras_phone.ON else ''))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('Content-Length', '0')
         self.end_headers()
 
+    def send_response(self, code, message=None):
+        self._answered = True                   # a status line went out: an error after it can't be a new answer
+        super().send_response(code, message)
+
+    def _why(self, e):
+        """internal_detail for this request: its method and path (never its query, which may hold the token)."""
+        return internal_detail(e, '%s %s' % (getattr(self, 'command', '') or '?', urlsplit(self.path or '').path))
+
+    def _unexpected(self, e):
+        """internalopen-160: an exception no handler caught. Until 1.60.1 it closed the connection without an answer, so
+        the page got only "Failed to fetch" and showed Problem: internal with nothing under Show details. Now it is
+        a 500 internal with the step, the exception's class and where it was raised (internal_detail), also in the
+        app's log. A client that went away gets nothing more."""
+        if isinstance(e, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            return
+        why = self._why(e)
+        say_log('internal error: ' + why)
+        if getattr(self, '_answered', False):
+            return
+        try:
+            self._send(500, {'error': 'internal', 'detail': why})
+        except OSError:
+            pass
+
     def do_GET(self):
+        self._answered = False
+        try:
+            self._do_get()
+        except Exception as e:
+            self._unexpected(e)
+
+    def _do_get(self):
         path = urlsplit(self.path).path
         if path == '/api/state' or not path.startswith('/api/'):
             with watch_slow('GET ' + path):        # these answer at once: a slow one says where it waits
@@ -9538,7 +9820,7 @@ class H(BaseHTTPRequestHandler):
                 b = slot_bytes(slot)
                 out = world.read(b)
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
             out['errors'] = {}
             mods = (('player', player), ('levels', levels), ('growth', growth), ('fog', fog), ('radio', radio), ('contacts', phonecontacts),
                     ('news', newsapp)) + ((('teleport', teleport),) if savedit.TELEPORT else ())
@@ -9565,7 +9847,7 @@ class H(BaseHTTPRequestHandler):
                 import featurelib
                 if isinstance(e, featurelib.FeatureError):      # out_of_range, teleport_water, teleport_no_ground: said on the page
                     return self._send(200, {'problem': str(e)})
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path == '/api/completion':                   # the Completion tab: stunts and their counters
             slot = slot_by_file((parse_qs(url.query).get('file') or [''])[0]) if STATE['session'] else None
             if not slot:
@@ -9573,7 +9855,7 @@ class H(BaseHTTPRequestHandler):
             try:
                 b = slot_bytes(slot)
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
             # each part on its own: one a save can't show yet (an early save lacks some records) leaves the rest working
             out, errors = {}, {}
             for key, fn in completion_readers(b, out):
@@ -9595,7 +9877,7 @@ class H(BaseHTTPRequestHandler):
                 import progexport
                 doc = progress_export(slot_bytes(slot))
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
             name = progexport.file_name(doc, fmt)
             if fmt == 'csv':
                 return self._send(200, raw=progexport.to_csv(doc).encode('utf-8'), ctype='text/csv; charset=utf-8',
@@ -9610,7 +9892,7 @@ class H(BaseHTTPRequestHandler):
                 import reapply
                 return self._send(200, {'lines': cached(('reapply', slot['file']), lambda: reapply.check(slot_bytes(slot)))})
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path == '/api/trophies':                   # the Trophies tab: each story trophy's state and what can be set
             slot = slot_by_file((parse_qs(url.query).get('file') or [''])[0]) if STATE['session'] else None
             if not slot:
@@ -9619,23 +9901,23 @@ class H(BaseHTTPRequestHandler):
                 import trophydata
                 return self._send(200, trophydata.read(slot_bytes(slot)))
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path == '/api/items/catalog':               # every item the Wardrobe and gear section can add (static)
             try:
                 return self._send(200, raw=item_catalog())
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path == '/api/garments':                    # the clothing catalogue (static, no save needed, nothing written)
             try:
                 return self._send(200, raw=garment_catalog())
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path == '/api/garment-names':              # the garments' names in the page's language (static, display only)
             try:
                 lang = (parse_qs(url.query).get('lang') or [''])[0]
                 return self._send(200, raw=garment_names(lang if re.fullmatch(r'[a-zA-Z]{2}(?:-[A-Za-z]{2})?', lang) else 'en'))
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path == '/api/models3d':                    # 3D: where the Save Garage 3D models are, under the grant (1.57.0)
             grant = ASSET_GRANTS.get(force=parse_qs(url.query).get('renew') == ['1']) if models3d.needs_grant(CFG) else None
             out = models3d.index(CFG, grant)
@@ -9646,7 +9928,7 @@ class H(BaseHTTPRequestHandler):
             try:
                 return self._send(200, outfit_art_manifest())
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path.startswith('/api/outfit-art/'):
             got = outfit_art_file(path[len('/api/outfit-art/'):])
             if not got:
@@ -9659,7 +9941,7 @@ class H(BaseHTTPRequestHandler):
             try:
                 return self._send(200, slot_items(slot))
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path == '/api/charlooks/now':              # the look each character has in the save as last written (slot_looks_now, 1.60.0)
             slot = slot_by_file((parse_qs(url.query).get('file') or [''])[0]) if STATE['session'] else None
             if not slot:
@@ -9667,19 +9949,19 @@ class H(BaseHTTPRequestHandler):
             try:
                 return self._send(200, slot_looks_now(slot))
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path == '/api/charlooks/presets':          # Character looks of the game's other people (charlooks.generated, 1.58.0): no save read
             try:
                 import charlooks
                 return self._send(200, charlooks.generated())
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path == '/api/modded-looks':               # Saved outfits' Tryhard and modded looks (moddedlooks.py): no save read
             try:
                 import moddedlooks
                 return self._send(200, moddedlooks.read())
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path in ('/api/outfit-editor', '/api/outfit-editor/export'):   # the outfit editor's data, or one slot as JSON
             q = parse_qs(url.query)
             slot = slot_by_file((q.get('file') or [''])[0]) if STATE['session'] else None
@@ -9692,7 +9974,57 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, outfiteditor.export(slot_bytes(slot), (q.get('who') or [''])[0], (q.get('slot') or [''])[0]))
             except Exception as e:
                 code = str(e) if type(e).__name__ == 'FeatureError' else 'internal'
+                return self._send(400 if code != 'internal' else 500, {'error': code, 'detail': self._why(e) if code == 'internal' else scrub(repr(e))[:300]})
+        if path == '/api/extras/gameslots':           # EXTRAS: the game's own outfit slots (extras_gameslots.py)
+            q = parse_qs(url.query)
+            slot = slot_by_file((q.get('file') or [''])[0]) if STATE['session'] else None
+            if not slot:
+                return self._send(404, {'error': 'no_slot'})
+            try:
+                import extras_gameslots
+                return self._send(200, extras_gameslots.read(slot_bytes(slot)))
+            except Exception as e:
+                code = str(e) if type(e).__name__ == 'FeatureError' else 'internal'
                 return self._send(400 if code != 'internal' else 500, {'error': code, 'detail': repr(e)[:300]})
+        if path == '/api/extras/phone':               # EXTRAS: the phone link (with the token): this computer's own browser only
+            try:
+                here = ipaddress.ip_address(self.client_address[0]).is_loopback
+            except ValueError:
+                here = False
+            if not here:
+                return self._send(403, {'error': 'forbidden'})
+            return self._send(200, extras_phone.link(PORT, TOKEN))
+        if path == '/api/extras/live':                # EXTRAS: live updates (extras_live.py): this computer's own browser only
+            try:
+                here = ipaddress.ip_address(self.client_address[0]).is_loopback
+            except ValueError:
+                here = False
+            if not here:
+                return self._send(403, {'error': 'forbidden'})
+            import extras_live
+            return self._send(200, extras_live.status(sys.modules[__name__]))
+        if path in ('/api/extras/read', '/api/extras/vault', '/api/extras/vault/summary'):   # EXTRAS: extras_layer.py (read only)
+            q = parse_qs(url.query)
+            try:
+                import extras_layer, extras_vault
+                if path == '/api/extras/vault':
+                    return self._send(200, xbox_cloud().history())
+                if path == '/api/extras/vault/summary':
+                    jsav = extras_vault.kept_save(sys.modules[__name__], (q.get('backup') or [''])[0], (q.get('container') or [''])[0])
+                    return self._send(200, extras_vault.summary(jsav))
+                slot = slot_by_file((q.get('file') or [''])[0]) if STATE['session'] else None
+                if not slot:
+                    return self._send(404, {'error': 'no_slot'})
+                if (q.get('what') or [''])[0] == 'compare':   # EXTRAS: two saves of this download side by side (extras_compare.py)
+                    other = slot_by_file((q.get('other') or [''])[0])
+                    if not other:
+                        return self._send(404, {'error': 'no_slot'})
+                    import extras_compare
+                    return self._send(200, extras_compare.compare(slot_bytes(slot), slot_bytes(other)))
+                return self._send(200, extras_layer.read((q.get('what') or [''])[0], slot_bytes(slot)))
+            except Exception as e:
+                code = str(e) if type(e).__name__ in ('FeatureError', 'LayerError', 'ValueError', 'ToolError', 'CodedError') else 'internal'
+                return self._send(400 if code != 'internal' else 500, {'error': code[:80], 'detail': repr(e)[:300]})
         if path == '/api/mymods/hq':                   # EXPCODES' FORK: Import 3D models (mmhq.py): the import now, and what ui/mm-hq holds
             import mmhq
             return self._send(200, mmhq.status(UI))
@@ -9709,7 +10041,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, out)
             except Exception as e:
                 code = str(e) if type(e).__name__ == 'FeatureError' else 'internal'
-                return self._send(400 if code != 'internal' else 500, {'error': code, 'detail': repr(e)[:300]})
+                return self._send(400 if code != 'internal' else 500, {'error': code, 'detail': self._why(e) if code == 'internal' else scrub(repr(e))[:300]})
         if path == '/api/story-hair':                  # Lucia's story hairstyle now, and with ?style= what a swap would change (storyhair.py)
             q = parse_qs(url.query)
             slot = slot_by_file((q.get('file') or [''])[0]) if STATE['session'] else None
@@ -9728,7 +10060,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, out)
             except Exception as e:
                 code = str(e) if type(e).__name__ == 'FeatureError' else 'internal'
-                return self._send(400 if code != 'internal' else 500, {'error': code, 'detail': repr(e)[:300]})
+                return self._send(400 if code != 'internal' else 500, {'error': code, 'detail': self._why(e) if code == 'internal' else scrub(repr(e))[:300]})
         if path == '/api/equip':                       # look an item hash up for one character, and preview equipping it (equip.py)
             q = parse_qs(url.query)
             slot = slot_by_file((q.get('file') or [''])[0]) if STATE['session'] else None
@@ -9752,26 +10084,26 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, out)
             except Exception as e:
                 code = str(e) if type(e).__name__ == 'FeatureError' else 'internal'
-                return self._send(400 if code != 'internal' else 500, {'error': code, 'detail': repr(e)[:300]})
+                return self._send(400 if code != 'internal' else 500, {'error': code, 'detail': self._why(e) if code == 'internal' else scrub(repr(e))[:300]})
         if path == '/api/item-code':                   # 1.57.0 Add by item code: what a code is and which way adds it (itemcode.py)
             try:                                       # static: no save read, nothing written
                 import itemcode
                 return self._send(200, itemcode.lookup((parse_qs(url.query).get('code') or [''])[0][:160]))
             except Exception as e:
                 code = str(e) if type(e).__name__ == 'FeatureError' else 'internal'
-                return self._send(400 if code != 'internal' else 500, {'error': code, 'detail': repr(e)[:300]})
+                return self._send(400 if code != 'internal' else 500, {'error': code, 'detail': self._why(e) if code == 'internal' else scrub(repr(e))[:300]})
         if path == '/api/garage/mods':                 # the Garage mod editor's slots and options for some models (static data)
             try:
                 import garage
                 models = [x for v in parse_qs(url.query).get('model') or [] for x in v.split(',') if x][:400]
                 return self._send(200, garage.mod_catalogue(models))
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path == '/api/garage/buildpresets':         # BUILD PRESETS (buildpreset.py, 1.60.0): the presets kept on this computer
             try:
                 return self._send(200, build_presets_list())
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path == '/api/garage/partswap':             # the Mod shop's parts from other cars for a model (static data;
             try:                                       # garage.py PARTS FROM OTHER CARS, EXPERIMENTAL)
                 import garage
@@ -9780,14 +10112,14 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, garage.partswap_catalogue(model, donor))
             except Exception as e:
                 code = str(e) if type(e).__name__ == 'FeatureError' else 'internal'
-                return self._send(400 if code != 'internal' else 500, {'error': code, 'detail': repr(e)[:300]})
+                return self._send(400 if code != 'internal' else 500, {'error': code, 'detail': self._why(e) if code == 'internal' else scrub(repr(e))[:300]})
         if path == '/api/wardrobe-check':              # an earlier clothing edit missing from this download (wardrobecheck.py)
             try:
                 return self._send(200, wardrobe_check())
             except Fail as e:
                 return self._send(404, {'error': e.code})
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path == '/api/cloud-check':                 # Check my saves for cloud problems (cloudcheck.py): nothing is changed
             try:
                 return self._send(200, cloud_check())
@@ -9802,7 +10134,7 @@ class H(BaseHTTPRequestHandler):
                 r = _g.read(slot_bytes(slot))
                 return self._send(200, {'words': {v['key']: (v.get('mods') or {}).get('words') for v in r['vehicles'] if v.get('key')}, 'base': mm_base_words(slot)})
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path == '/api/garage':                      # the Garage section: vehicles, spots, properties, the model catalogue
             slot = slot_by_file((parse_qs(url.query).get('file') or [''])[0]) if STATE['session'] else None
             if not slot:
@@ -9810,7 +10142,7 @@ class H(BaseHTTPRequestHandler):
             try:
                 return self._send(200, raw=slot_garage(slot))
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path in ('/api/slot', '/api/stats'):       # detail data for the editor
             slot = slot_by_file((parse_qs(url.query).get('file') or [''])[0]) if STATE['session'] else None
             if not slot:
@@ -9820,7 +10152,7 @@ class H(BaseHTTPRequestHandler):
                     return self._send(200, slot_detail(slot))
                 return self._send(200, raw=slot_stats(slot))
             except Exception as e:
-                return self._send(500, {'error': 'internal', 'detail': repr(e)[:300]})
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if MAP_ART_DIR and path.startswith('/mapart/'):   # dev only (MAP_ART_DIR): a staged map art folder, read only
             f = (MAP_ART_DIR / path[len('/mapart/'):]).resolve()
             if MAP_ART_DIR not in f.parents or not f.is_file() or f.suffix.lower() not in MAP_ART_TYPES:
@@ -9858,6 +10190,13 @@ class H(BaseHTTPRequestHandler):
         self._send(200, raw=data, ctype=ctype + ('; charset=utf-8' if f.suffix in ('.html', '.js', '.mjs', '.css') else ''), headers=headers)
 
     def do_POST(self):
+        self._answered = False
+        try:
+            self._do_post()
+        except Exception as e:
+            self._unexpected(e)
+
+    def _do_post(self):
         if not self._local_only():
             return self._send(403, {'error': 'forbidden'})
         try:
@@ -9961,6 +10300,10 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {'ok': True})
             if path == '/api/slot-note':              # 1.58.0 (#306): {key, name, note}, a save's own name and note (slotnotes.py)
                 return self._send(200, set_slot_note(body))
+            if path in ('/api/remove-save', '/api/put-back-save'):     # 1.60.1: {file, selectionId} (removedsaves.py)
+                body = body if isinstance(body, dict) else {}
+                (remove_save if path == '/api/remove-save' else put_back_save)(body.get('file'), body.get('selectionId'))
+                return self._send(200, public_state())
             if path == '/api/outfit-art/remove':
                 if not isinstance(body, dict):
                     raise Fail('bad_request')
@@ -10031,6 +10374,34 @@ class H(BaseHTTPRequestHandler):
                 if not isinstance(ids, list) or not ids or len(ids) > 64 or not all(isinstance(i, str) and 0 < len(i) <= 1024 for i in ids):
                     raise Fail('bad_request')
                 return self._send(200, winfirewall.disable_blocks(ids, FW_PROGRAM))
+            if path == '/api/extras/live':             # EXTRAS: live updates (extras_live.py): this computer's own browser only
+                try:
+                    here = ipaddress.ip_address(self.client_address[0]).is_loopback
+                except ValueError:
+                    here = False
+                if not here:
+                    return self._send(403, {'error': 'forbidden'})
+                import extras_live
+                if isinstance(body, dict) and body.get('action') == 'restart':
+                    with LOCK:
+                        if JOB['status'] == 'running' or RESTART.is_set() or not SRV['s']:
+                            raise Fail('busy')
+                        RESTART.set()
+                    self._send(200, {'ok': True})
+                    threading.Thread(target=lambda: (time.sleep(0.3), SRV['s'].shutdown()), daemon=True).start()
+                    return
+                with LOCK:
+                    if JOB['status'] == 'running' and body.get('action') == 'apply':
+                        raise Fail('busy')
+                try:
+                    return self._send(200, extras_live.handle(sys.modules[__name__], body))
+                except extras_live.LiveError as e:
+                    raise Fail(e.code, e.detail) from None
+            if path == '/api/extras/pack':             # EXTRAS: test packs (extras_pack.py): versions of one save into other slots
+                if not isinstance(body, dict) or body.get('selectionId') != STATE['selectionId']:
+                    raise Fail('selection_changed')
+                import extras_pack
+                return self._send(200, extras_pack.start(sys.modules[__name__], body))
             if STATE.get('localEdit'):
                 xbox_multi = STATE.get('xboxCloudSession') and path in ('/api/patch-many', '/api/copy-edits')
                 if path not in ('/api/patch', '/api/preview', '/api/stunt-edits', '/api/cancel', '/api/quit', '/api/network',
@@ -10140,8 +10511,7 @@ class H(BaseHTTPRequestHandler):
                     save_config(remove=(POOL_SETTING,))
                 return self._send(200, pool_state())
             if path == '/api/update/check':            # check GitHub for a new version now
-                UPDATER.check_now()
-                return self._send(200, update_state())
+                return self._send(200, update_state())   # EXTRAS: no update checks in Vice Versa (see main())
             if path == '/api/update/settings':         # {"auto": false} turns automatic updates off; {"skip": "x.y.z" | null}
                 auto, skip = body.get('auto'), body.get('skip')
                 if 'auto' not in body and 'skip' not in body:
@@ -10390,13 +10760,13 @@ class H(BaseHTTPRequestHandler):
         except Fail as e:
             self._send_fail(e)
         except (KeyError, ValueError) as e:
-            self._send(400, {'error': 'bad_request', 'detail': repr(e)})
+            self._send(400, {'error': 'bad_request', 'detail': scrub(repr(e))[:300]})
         except Exception as e:
             coded = os_fail(e)                  # a full drive, the data folder refused (1.57.0)
             if coded is not None:
                 self._send_fail(coded)
             else:
-                self._send(500, {'error': 'internal', 'detail': repr(e)})
+                self._send(500, {'error': 'internal', 'detail': self._why(e)})
 
 
 # ---------------- slow answers (1.57.0) ----------------
@@ -10546,6 +10916,8 @@ def say_log(msg):
 
 def main():
     url = 'http://%s:%d' % (BIND if BIND not in ('', '0.0.0.0') else '127.0.0.1', PORT)
+    if extras_phone.ON and TOKEN:                # EXTRAS: phone mode opens the Extras page with its key (extras_main.py)
+        url = 'http://127.0.0.1:%d/?sg_token=%s&extras=1' % (PORT, TOKEN)
     open_ui = (DESKTOP or '--open' in sys.argv) and not os.environ.get('SAVEGARAGE_NO_BROWSER')
     if already_running():                       # already running: just open the page again
         if open_ui:
@@ -10569,11 +10941,12 @@ def main():
         print('Using the worker key in %s (development and tests only).' % garlic.DEV_KEY_ENV, flush=True)
     if os.environ.get('SAVEGARAGE_LIFELINE') == 'stdin':   # a desktop app owns this service: it ends with the app
         threading.Thread(target=lifeline_watch, daemon=True).start()
-    elif DESKTOP and (MAC or os.name == 'nt'):     # desktop builds: quit when the page has been gone a while
+    elif DESKTOP and (MAC or os.name == 'nt') and not extras_phone.ON:     # desktop builds: quit when the page has been gone a while (EXTRAS: not in phone mode, the window stops it)
         threading.Thread(target=idle_watch, daemon=True).start()
     if open_ui:
         open_browser(url)
-    UPDATER.start()
+    # EXTRAS: Vice Versa is an unofficial version: it never checks for, downloads or installs official Save Garage
+    # releases (those would replace it). Get official Save Garage only from https://github.com/NotHGM/save-garage/releases
     ACCOUNT_INFO['live'] = True
     account_check()                             # the signed-in account's name and Priority (1.59.0), in the background
     srv.serve_forever()

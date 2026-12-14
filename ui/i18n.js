@@ -119,6 +119,12 @@
   const seenAttr = new WeakMap();                      // element -> {attr: {en, out}}
   const skipped = el => !!(el && el.closest && el.closest(SKIP));
   const skippedAttrs = el => !!(el && el.closest && el.closest(SKIP_ATTRS));
+  // EXTRAS: this unofficial copy shows its own name, Vice Versa, where the page names the app; the page's source keeps
+  // Save Garage's words (so updates from Save Garage apply cleanly) and the credits, footer and notices ([data-vv-keep])
+  // keep naming Save Garage and NotHGM, as Save Garage's NOTICE asks
+  const VV_KEEP = /(?:[Oo]fficial |[Vv]ersion of |[Bb]ased on |[Ss]upport )Save Garage|Save Garage(?: by NotHGM| ©|’s Discord|'s Discord| releases)/g;
+  const brand = (t, el) => !t || t.indexOf('Save Garage') < 0 || (el && el.closest && el.closest('[data-vv-keep]')) ? t
+    : t.replace(VV_KEEP, m => m.replace('Save Garage', '\u0001')).replace(/Save Garage/g, 'Vice Versa').replace(/\u0001/g, 'Save Garage');
   const FIELDS = 'input[placeholder], input[aria-label], textarea[placeholder], textarea[aria-label]';
   function doText(node) {
     const rec = seen.get(node);
@@ -126,7 +132,7 @@
     if (rec && node.data === rec.out) en = rec.en;     // our own earlier write
     const lead = en.match(/^\s*/)[0], trail = en.match(/\s*$/)[0];
     const x = tr(en);
-    const out = x == null ? en : lead + x + trail;
+    const out = brand(x == null ? en : lead + x + trail, node.parentElement);   // EXTRAS: brand()
     seen.set(node, {en, out});
     if (node.data !== out) node.data = out;
   }
@@ -138,7 +144,7 @@
       rec ??= {};
       const r = rec[a];
       const en = r && cur === r.out ? r.en : cur;
-      const x = tr(en), out = x == null ? en : x;
+      const x = tr(en), out = brand(x == null ? en : x, el);   // EXTRAS: brand()
       rec[a] = {en, out};
       if (cur !== out) el.setAttribute(a, out);
     }
@@ -182,7 +188,7 @@
     document.documentElement.dir = RTL.has(code) ? 'rtl' : 'ltr';
     const sel = document.getElementById('lang');
     if (sel && sel.value !== code) sel.value = code;
-    busy = true; try { walk(document.body); document.title = 'Save Garage'; } finally { obs.takeRecords(); busy = false; }
+    busy = true; try { walk(document.body); document.title = 'Vice Versa'; /* EXTRAS */ } finally { obs.takeRecords(); busy = false; }
   }
 
   function start() {
@@ -206,7 +212,7 @@
       const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {acceptNode: n => skipped(n.parentElement) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT});
       for (let n = w.nextNode(); n; n = w.nextNode()) {
         const r = seen.get(n);
-        if (r && r.out === r.en && /[A-Za-z]{3}/.test(r.en)) out.add(norm(r.en));
+        if (r && r.out === brand(r.en, n.parentElement) && /[A-Za-z]{3}/.test(r.en)) out.add(norm(r.en));
       }
       return [...out];
     },

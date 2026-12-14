@@ -74,7 +74,7 @@ The whole app state, polled about once a second by the UI.
   "skipped": [{"file": "sdimg_SAVEDATASARC0003", "subtitle": "Mission name", "why": "damaged", "savedAt": "2026-11-23T16:50:01Z" | null}],   // story saves left out: "damaged", "decrypt", "layout" or "empty" (1.53.0)
   "users": [{"id": "1447854d", "name": "Name"}],   // the users of the PS5 the session came from (its transfer data)
   "fileCount": 11,                                    // saves of the downloaded account, all of which go back to the PS5
-  "version": "1.60.0",
+  "version": "1.60.1",
   "canQuit": false,                                   // true in the desktop builds
   "update": {"auto": true, "mode": "install", "why": null, "flavour": "windows", "status": "ready", "current": "1.30.0",
              "latest": "1.30.1", "error": null, "progress": null, "total": null, "checked": 1795651200, "installed": null,
@@ -1318,8 +1318,12 @@ error carries `"kept": true` for `garlic_unavailable`, `garlic_unreachable`, `ga
 `garlic_result_pending`; the next try of the same save (Try again) checks that job first and downloads its result,
 sending no new job (a job GarlicSaves no longer has, or that failed, is forgotten and the save is sent again). A job is
 cancelled at GarlicSaves only when the backup service's result was used instead. A finished job's download is tried 6
-times, about a minute in all; when none comes through the job ends with `garlic_result_pending` ("GarlicSaves finished,
-but the result didn't come through"), and Try again fetches it. The job log names each job ID and its last status.
+times, with about a minute of waits between the tries; when none comes through the job ends with `garlic_result_pending`
+("GarlicSaves finished, but the result didn't come through"), and Try again fetches it. The job log names each job ID and
+its last status. Since GitHub #389, a download has no fixed time while it moves (before, 320 s cut a slow one, every
+try); it is given up when it stalls, under 1 KB/s for 60 s, and its tries together stop after 30 minutes. Its error then
+says so and how much came, for example `the download stalled (under 1 KB/s for 60 s) with 2,932,377 of 8,388,768 bytes
+received`. Each try downloads the whole result (GarlicSaves' result endpoint isn't known to take a Range request).
 The other codes are `not_paired`, `not_signed_in`, `garlic_unreachable`, `console_rejected`, `download_failed`, `no_gta_save` and
 `no_story_slot`.
 
@@ -2928,6 +2932,36 @@ Drafts live in `<data>/drafts/<key>.json` (engine/drafts.py): at most 40 files a
 in a draft that names a credential (token, password, secret, cookie, auth) is left out. The page also keeps a copy in
 localStorage (`save-garage-drafts`, at most 12) and offers a kept draft back with Keep them or Discard; it drops one
 once nothing in it is left unsaved, since the save holds what was saved.
+
+## A save taken out of the send-back (1.60.1)
+
+A player's game crashed on one save of seven, and every send-back (and every older download opened again) carried it
+back to the PS5. A download's saves go back as one Data Transfer entry, one encrypted image per save, and the PS5 takes
+that transfer only once its GTA VI save is deleted (the Send back step's delete step; it "has nothing to receive"
+otherwise). So after a send-back the PS5 holds exactly the images sent, and a save left out of the send is gone from the
+PS5. The game finds its saves by their images; no index lists the slots. engine/removedsaves.py has the details.
+
+- `POST /api/remove-save` with `{"file": "sdimg_SAVEDATASARCnnnn", "selectionId"}` takes a manual save of the open
+  download out of its send-back. The download itself is never changed (`orig/`, the original copies, `dec/`, `mod/` and
+  `lib/` stay as they are, so the backup check and Undo all edits work as before): a record is written in the
+  download's own `removed/<file>.json`. The save leaves `state.slots` (or `state.skipped`, for one that couldn't be
+  read), so nothing edits it, and `readyToUpload` becomes true. Answers the state.
+- `POST /api/put-back-save` with `{"file", "selectionId"}` deletes the record and lists the save again. Answers the
+  state.
+- `state.removedSaves`: `[{"file", "inner", "subtitle", "savedAt", "removedAt", "skipped"}]`, the saves taken out of
+  the open download's send-back. They stay out when the download is opened again, after a restart, and in a recovered
+  copy made from it. Undo all edits forgets their edits too.
+- The send-back (`/api/upload`) sends from `upload/send-lib/`, a copy of the library whose manifests list only the
+  other images (hard links to them, or copies), and logs which saves were left out. The account catalogue is still
+  made from the download's own `metadata.db`. With Try replacing without deleting the save on the PS5 on, the PS5 may
+  keep a save that isn't sent, and the log and the Send back step say so.
+
+Refused, with nothing changed: `remove_autosave` (the Autosave: Continue loads it), `remove_last_save` (no other story
+save would be sent), `bad_slot` (not a manual save of the open download: the profile and settings images, a name with
+a path in it, a save already out, or for a put back one that isn't), `removed_folder` (a link or a file where the
+`removed` folder should be), `busy` (a job runs), `no_session` (no PS5 download open, or a file opened on its own) and
+`selection_changed`. Restoring a backup is opening an older download (`POST /api/open-history`); a save can be taken
+out of it the same way before it is sent.
 
 ## A save's own name and note (1.58.0, GitHub #306)
 

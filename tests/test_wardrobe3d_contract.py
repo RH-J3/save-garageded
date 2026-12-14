@@ -183,7 +183,8 @@ mem.set('sg-wdx-preview', 'yes'); const d = make();
 globalThis.localStorage = {getItem() { throw new Error('storage off'); }, setItem() { throw new Error('storage off'); }};
 const e = make();
 console.log(JSON.stringify({fresh, stored, later, off: c.nw3On(), junk: d.nw3On(), blocked: e.nw3On()}));''' % json.dumps(code))
-        self.assertEqual(out, {'fresh': False, 'stored': '1', 'later': True, 'off': False, 'junk': False, 'blocked': False})
+        # EXTRAS: our copy turns the new Wardrobe on unless it was turned off ('0'); c is read after 'yes' is stored
+        self.assertEqual(out, {'fresh': True, 'stored': '1', 'later': True, 'off': True, 'junk': True, 'blocked': True})
 
     def test_declutter_skips_the_editor(self):
         self.assertIn(".wdx-root", cut(APP, '  const CLAMP_SKIP = ', '\n'))

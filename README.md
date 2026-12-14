@@ -1,3 +1,65 @@
+<p align="center"><img src="assets/vice-versa-logo.png" alt="Vice Versa" width="160"></p>
+
+# Vice Versa
+
+**An unofficial, modified version of Save Garage, the GTA VI story save editor.**
+
+Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage)
+
+Vice Versa is **not** the official Save Garage. NotHGM doesn't make, check or support it. Please don't ask
+for help with Vice Versa in Save Garage's issues or Discord. Like Save Garage? Support the original:
+https://savegarage.dev/support
+
+Get official Save Garage only from https://github.com/NotHGM/save-garage/releases
+
+## What Vice Versa adds
+
+Everything in Save Garage, plus an **Extras** section in the editor:
+
+| Extra | What it does | Tested |
+| --- | --- | --- |
+| Bulletproof cars | Puts the game's own bulletproof-window part (0xB8F23806) and run-flat tyre part (0x814A5969) on a car parked in a garage, using Save Garage's part swap. The body isn't armoured. | Xbox and PS5 (other models, Save Garage issue #370) |
+| Forced looks | Puts one of your outfits into one of the game's own outfit slots (for example the nightwear it puts on you when you sleep). | Lucia's nightwear on Xbox; other slots untested |
+| Encounters and waits | Re-arms finished street encounters and ends gang or robbery spot waits. | Untested |
+| Xbox safety scan | Finds things known to freeze or be lost on a console (stuck bank money, levels past the cap) and offers fixes. | Read only |
+| Did it stick? | After you play and download again, shows which of your last edits the game kept. | Read only |
+| Save Vault and Scout | Compares two of your kept downloads (money, cars, stats) and reports parts of the save no editor changes yet. | Read only |
+| NPC swap pictures | Shows a picture of each look in NPC swap, loaded from GTA VI Explorer (six.mics.dev). | n/a |
+| Phone mode | Use the editor from a phone on your home Wi-Fi while the PC runs it (`scripts/extras_phone.bat`). | Untested |
+
+Also: the new Wardrobe preview is on by default, and the Windows app bundles the body slider data.
+
+Vice Versa never checks for or installs Save Garage updates (they would replace it).
+
+## Back up first
+
+Everything in Extras is experimental. **Keep a backup of every save you edit.** Adding parts by code isn't an
+official Save Garage option, and a wrong part can stop a car from loading. Edit a manual save, never the Autosave.
+
+## Download
+
+The [Releases page](https://github.com/RH-J3/save-garageded/releases/tag/vice-versa-latest) has the same packages Save Garage ships, for PS5 and Xbox alike:
+- Windows 10/11: `ViceVersa-<version>-windows-x64.zip`. Unzip it and double-click `Start Vice Versa.bat`. No Python needed.
+- macOS: `ViceVersa-<version>-macos.zip`. Unzip it and double-click `Start Vice Versa.command`.
+- Linux: `ViceVersa-<version>-linux-x64.tar.gz`. Untar it and run `./SaveGarage --open`.
+
+Xbox works on Windows only, as in Save Garage.
+
+From source: see Save Garage's own README below for running it.
+
+## Licence
+
+Free software under the GNU GPL v3 with the additional terms in [NOTICE](NOTICE), as Save Garage is. No warranty.
+Save Garage © 2026 NotHGM; see [CREDITS.md](CREDITS.md) for the projects it builds on. The Vice Versa changes are under
+the same licence. GTA VI artwork © Rockstar Games; Vice Versa is a fan-made tool, not made, approved or endorsed by
+Rockstar Games or Take-Two Interactive.
+
+The Vice Versa name and logo are this fork's own. "Save Garage" and its logo belong to NotHGM.
+
+---
+
+*Below: Save Garage's own README, unchanged. Where it says Save Garage, the official app is meant; Vice Versa works the same way.*
+
 <h1 align="center">
   <img src="assets/banner.png" alt="Save Garage: a free GTA 6 save editor for PS5 and Xbox story saves. No jailbreak." width="100%">
 </h1>

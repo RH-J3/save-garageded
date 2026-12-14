@@ -175,6 +175,8 @@ def page_csp(html, cfg):
     if o:
         connect.append(o)
         img.append(o)                           # the catalogue's garment pictures, hosted with the models
+    from extras_layer import IMG_ORIGINS         # EXTRAS: the Extras' picture origins (NPC swap pictures)
+    img.extend(IMG_ORIGINS)
     return '; '.join([
         "default-src 'self'", 'script-src ' + ' '.join(["'self'"] + hashes),
         "style-src 'self' 'unsafe-inline'", 'img-src ' + ' '.join(img), "font-src 'self'",

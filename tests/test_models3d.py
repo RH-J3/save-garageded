@@ -192,8 +192,8 @@ class Endpoints(unittest.TestCase):
         parts = dict(p.split(' ', 1) for p in csp.split('; '))
         self.assertEqual(parts['script-src'], "'self' 'sha256-%s'" % digest)
         self.assertEqual(parts['connect-src'], "'self' blob: https://discord.com https://savegarage.dev")   # the default assets
-        self.assertEqual(parts['img-src'], "'self' data: blob: https://savegarage.dev")  # their garment pictures
-        self.assertNotIn('six.mics.dev', csp)
+        self.assertEqual(parts['img-src'], "'self' data: blob: https://savegarage.dev https://six.mics.dev")  # their garment pictures; EXTRAS: NPC swap pictures
+        self.assertNotIn('six.mics.dev', csp.replace(' https://six.mics.dev;', ';'))   # EXTRAS: only the NPC swap pictures
         app.CFG['models3d'] = {'assetsBase': ''}
         csp = request('GET', '/')[1]['Content-Security-Policy']
         self.assertEqual(dict(p.split(' ', 1) for p in csp.split('; '))['connect-src'], "'self' blob: https://discord.com")

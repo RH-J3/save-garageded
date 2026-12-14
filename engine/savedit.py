@@ -572,6 +572,14 @@ def _apply(b, edits, items0):
         import mmchar                                # any look kit in the look records, the player model; after the
         b, clog = _step('mmChar', mmchar.apply, b, edits['mmChar'])   # tattoos, so its picks are the last word
         log += clog
+    if edits.get('extrasGameSlots'):                  # EXTRAS: forced-look test lab (extras_gameslots.py, experimental)
+        import extras_gameslots
+        b, glog = _step('extrasGameSlots', extras_gameslots.apply, b, edits['extrasGameSlots'])
+        log += glog
+    if edits.get('extras'):                           # EXTRAS: the Extras layer (extras_layer.py: cooldowns, experimental)
+        import extras_layer
+        b, rlog = _step('extras', extras_layer.apply, b, edits['extras'])
+        log += rlog
     comp = edits.get('completion') or {}
     if comp:
         import compendium, discovery, challenges, gyms, activities, checklist, robberies, fencing, activities2, hoops, vehicles_compendium, socialposts, storyfixes, tasks, gangs, sidemissions, hideoutwatches, heistprep, shopintros, rangerewards, storyblock, encounters

@@ -1,0 +1,40 @@
+# EXTRAS: builds Vice Versa's release files the way Save Garage builds its own (scripts/package_release.sh, through
+# extras-tools/package_vv.sh): Windows x64 zip, macOS zip, Linux tar.gz and SHA256SUMS.txt, on the "vice-versa-latest"
+# release. PS5 and Xbox work as in Save Garage.
+name: Vice Versa release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: vice-versa-release
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build Windows, macOS and Linux packages
+        run: bash extras-tools/package_vv.sh
+      - name: Smoke test (Linux build)
+        run: |
+          cd build_out/dist/SaveGarage
+          SAVEGARAGE_NO_BROWSER=1 ./SaveGarage > ../run.log 2>&1 &
+          sleep 15
+          curl -sf http://127.0.0.1:7283/extras-main.js > /dev/null
+          curl -sf http://127.0.0.1:7283/ | grep -q '<title>Vice Versa'
+          kill %1 || true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(python3 -c "import re; print(re.search(r\"VERSION = '([^']+)'\", open('engine/app.py').read()).group(1))")
+          gh release delete vice-versa-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create vice-versa-latest build_out/release/* --prerelease --target "$GITHUB_SHA" \
+            --title "Vice Versa (based on Save Garage $V)" \
+            --notes "Unofficial, modified version of Save Garage by NotHGM (https://github.com/NotHGM/save-garage). PS5 and Xbox, as in Save Garage. Windows: unzip, double-click Start Vice Versa.bat. macOS: unzip, double-click Start Vice Versa.command. Linux: untar, run ./SaveGarage --open. Built from $GITHUB_SHA."

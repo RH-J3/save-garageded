@@ -262,7 +262,7 @@ class Index(unittest.TestCase):
         csp = request('/')[1]['Content-Security-Policy']
         parts = dict(p.split(' ', 1) for p in csp.split('; '))
         self.assertEqual(parts['connect-src'], "'self' blob: https://discord.com https://savegarage.dev")
-        self.assertEqual(parts['img-src'], "'self' data: blob: https://savegarage.dev")
+        self.assertEqual(parts['img-src'], "'self' data: blob: https://savegarage.dev https://six.mics.dev")   # EXTRAS: NPC swap pictures
 
     def test_renew_asks_again(self):
         request('/api/models3d')

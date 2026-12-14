@@ -48,7 +48,7 @@
     pair: ['texture-sunset-palms-1600.webp', '50% 50%'], download: ['extra-vice-city-sign-1600.webp', '40% 70%'],
     edit: ['texture-night-city-1600.webp', '50% 62%'], send: ['place-port-gellhorn-1600.webp', '30% 40%']};
   // the Edit step's sections, as round buttons: [tab, name, icon]; Overview shows Lucia, Jason and the bank
-  const SECTIONS = [['overview', 'Overview', 'gauge'], ['money', 'Money', 'cash'], ['ammo', 'Guns and ammo', 'gun'], ['consumables', 'Consumables', 'health'], ['wardrobe', 'Wardrobe and gear', 'shirt'], ['npcswap', 'NPC swap', 'user'], ['garage', 'Garage', 'car'], ['stats', 'Stats', 'stats'],
+  const SECTIONS = [['overview', 'Overview', 'gauge'], ['money', 'Money', 'cash'], ['ammo', 'Guns and ammo', 'gun'], ['consumables', 'Consumables', 'health'], ['wardrobe', 'Wardrobe and gear', 'shirt'], ['npcswap', 'NPC swap', 'user'], ['garage', 'Garage', 'car'], ['extras', 'Extras', 'sparkles'], ['stats', 'Stats', 'stats'],
     ['completion', 'Completion', 'checklist'], ['world', 'World', 'world'], ['teleport', 'Teleport', 'pin'], ['all', 'All stats', 'search'], ['data', 'Save data', 'data'], ['trophies', 'Trophies', 'trophy'],
     ['fix', 'Fix a problem', 'wrench']];
   // 1.53.0: the Edit step opens on what people come to do, not on the save's parts (players asked where things live:
@@ -62,6 +62,7 @@
     ['cars', 'Cars and garages', 'Add, remove and customise cars, plates, police cars and garages.', 'car', 'garage', '', ['garage']],
     ['complete', '100% and trophies', 'The 100% checklist, collectibles, medals, missed events and trophies.', 'checklist', 'completion', '', ['completion', 'trophies']],
     ['people', 'Lucia and Jason', 'Skill levels, health, armour, criminal profile, relationship and the map.', 'world', 'world', '', ['world']],
+    ['extras', 'Extras', 'Forced looks, bulletproof cars, encounter resets, safety scan, Did it stick and the Save Vault (unofficial extras).', 'sparkles', 'extras', '', ['extras']],   // EXTRAS: ui/extras-main.js
     ['fix', 'Fix a problem', 'A stuck shop, a broken wardrobe, a hideout that won’t complete, money you can’t spend.', 'wrench', 'fix', '', []]];
   const MORE_TOOLS = ['consumables', 'stats', 'teleport', 'trophies', 'all', 'data'];
   // weapon and vehicle pictures (art/pictures.js, from the art manifests; credited in the Credits view and art/CREDITS.md)
@@ -537,6 +538,10 @@
     recovery_import_failed: 'Your file couldn’t be checked once it was in the save, so nothing changed. Try again.',
     recovery_interrupted: 'Putting your file into the save was stopped, so nothing changed.',
     bad_slot: 'That save isn’t there any more. Reload the page, then choose again.',
+    // 1.60.1: taking a save out of the send-back (engine/removedsaves.py)
+    remove_autosave: 'The Autosave can’t be removed: Continue in the game loads it.',
+    remove_last_save: 'This is the last save left to send, so it can’t be removed.',
+    removed_folder: 'Save Garage couldn’t keep the list of removed saves in this download’s folder. Nothing changed.',
     // 1.60.0 (importsend-160): the save of the download a file goes into isn't decrypted yet; the engine starts its decrypt
     recover_not_decrypted: 'That save of the download isn’t decrypted yet. Save Garage is decrypting it now. Your file and its edits stay as they are.',
     delete_failed: 'Could not delete that item right now. Close anything using it and try again.',
@@ -663,7 +668,31 @@
   // undefined: the card's own steps.
   const SIGNIN_PROXY_STEP = 'Save Garage used a proxy set on this computer (see Show details). If you don’t use a proxy, remove that setting and start Save Garage again.';
   const SIGNIN_REPORT_STEP = 'If websites open but this keeps happening, copy the details below and add them to your report.';
-  const signinSteps = s => s.error !== 'unreachable' ? undefined
+  // 1.60.1 (GitHub #374): why config.json couldn't be saved (state garlic.signin.cause, the engine's config_write_cause),
+  // under Why, and the steps for it on this computer's system. A data folder made with sudo gets the Finder's Get Info
+  // steps on a Mac: never a command to paste. An unknown cause keeps the card's own steps.
+  const NOT_SAVED_WHY = {
+    disk_full: 'The drive that holds Save Garage’s data folder is full, so the sign-in couldn’t be kept there.',
+    read_only: 'The drive that holds Save Garage’s data folder is read-only, so the sign-in couldn’t be kept there.',
+    not_owner: 'Save Garage’s data folder, or the settings file in it, belongs to another user of this computer. That happens when Save Garage was started once with sudo or as an administrator.',
+    folder_not_writable: 'Save Garage’s data folder can’t be written to, so the sign-in couldn’t be kept there.',
+    file_not_writable: 'The settings file in Save Garage’s data folder can’t be written to, so the sign-in couldn’t be kept there.',
+    denied: 'This computer didn’t let Save Garage write in its data folder, so the sign-in couldn’t be kept there.'};
+  const NOT_SAVED_MAC = [
+    ['In the Finder, choose Go, then Go to Folder.', 'Type ~/Library/Application Support and press Return. Then click the SaveGarage folder once to select it.'],
+    ['Choose File, then Get Info.', 'At the bottom, under Sharing & Permissions, click the lock and enter your Mac password.'],
+    ['Set your name to Read & Write.', 'If your name isn’t in the list, add it with the + button. Then open the menu at the bottom (the gear or the three dots) and choose Apply to enclosed items.']];
+  const NOT_SAVED_LINUX = [['Give your user read and write access to Save Garage’s data folder and everything in it.',
+    'In your file manager, open the folder’s Properties, then Permissions. If the folder belongs to another user, an administrator has to change it.']];
+  const NOT_SAVED_DRIVE = ['Make the drive that holds Save Garage’s data folder writable.', 'If it is a USB drive or a memory card, turn off its write protection. If the computer found errors on the drive, restart it.'];
+  function notSavedSteps(cause) {
+    const again = 'Sign in again.';
+    if (cause === 'disk_full') return [PB.disk_full.steps[0], again];
+    if (cause === 'read_only') return [NOT_SAVED_DRIVE, again];
+    if (!['not_owner', 'folder_not_writable', 'file_not_writable', 'denied'].includes(cause)) return undefined;
+    return [...(IS_MAC ? NOT_SAVED_MAC : IS_WIN ? PB.data_folder_denied.steps.slice(0, 3) : NOT_SAVED_LINUX), again];
+  }
+  const signinSteps = s => s.error === 'not_saved' ? notSavedSteps(s.cause) : s.error !== 'unreachable' ? undefined
     : [...PB.garlic_unreachable.steps, ...(/^proxy: yes\b/m.test(s.detail || '') ? [SIGNIN_PROXY_STEP] : []), ...(s.detail ? [SIGNIN_REPORT_STEP] : [])];
   // the step to come back to after signing in, for a job that needs the sign-in
   const SIGNIN_BACK = {pair: 'pair', download: 'download', 'retry-decrypt': 'download', patch: 'edit', upload: 'send', 'send-prep': 'send', restore: 'send',
@@ -804,7 +833,7 @@
     key_queue_cap: {tone: 'warn', title: 'GarlicSaves didn’t get to you in time', why: null, steps: PB_QUEUE_CAP, fix: {retry: true}},
     garlic_queue_cap: {tone: 'warn', title: 'GarlicSaves didn’t get to you in time', why: null, steps: PB_QUEUE_CAP, fix: {retry: true}},
     garlic_result_pending: {tone: 'warn', title: 'GarlicSaves finished, but the result didn’t come through',
-      why: 'GarlicSaves did the job, but downloading its result failed: the connection dropped, or GarlicSaves answered with a server error. Your saves are safe on this computer.',
+      why: 'GarlicSaves did the job, but downloading its result failed: the connection dropped or stalled, or GarlicSaves answered with a server error. Your saves are safe on this computer.',
       steps: ['Press Try again to fetch it (no new job needed).'], fix: {retry: true}},
     key_disabled: {title: 'Your GarlicSaves sign-in stopped working', why: 'GarlicSaves turned down your sign-in. It may have expired, or it may have been turned off.',
       steps: ['Sign in to GarlicSaves again.', 'Try once more.'], fix: {act: 'signin', label: 'Sign in again', back: true}},
@@ -1365,7 +1394,10 @@
     p.help ||= HELP_ERR[raw] || null;
     p.guide ||= GUIDE_ERR[raw] || GUIDE_ERR[code] || null;      // the matching savegarage.dev page, by code
     // Show details: the code, then what the engine said, then its log (technical, in English, for a report)
-    p.raw = ['Error code: ' + raw, e.part ? 'Part: ' + e.part + (e.field ? ' (' + e.field + ')' : '') : '', e.detail || '',
+    // internalopen-160: a script error caught on its way here (no code, no detail) says its class and text, so an
+    // "internal" card is never only its code
+    const said = e.detail || (!e.code && e.message ? `${e.name || 'Error'}: ${String(e.message).slice(0, 200)}` : '');
+    p.raw = ['Error code: ' + raw, e.part ? 'Part: ' + e.part + (e.field ? ' (' + e.field + ')' : '') : '', said,
       ...(Array.isArray(e.log) ? e.log.map(l => typeof l === 'string' ? l : l?.m || '') : [])].filter(Boolean).join('\n');
     return p;
   }
@@ -1531,14 +1563,22 @@
     }
     return p;
   }
+  // internalopen-160: a request that got no answer at all (the connection closed or refused, a timeout) has no code of
+  // its own, so its card said only "Error code: internal". Now Show details says which request it was and why
+  // ("GET /api/local-library: TypeError: Failed to fetch"). The error keeps its name (AbortError, TimeoutError), so
+  // callers that look for those still find them; never the query, which can hold the session token.
+  const noAnswer = (method, path, err) => Object.assign(new Error(String(err?.message || err || 'no answer')),
+    {name: err?.name || 'Error', detail: `${method} ${String(path).split('?')[0]}: ${err?.name || 'Error'}: ${String(err?.message || err || 'no answer').slice(0, 200)}`, cause: err});
   async function api(path, body) {
     const post = body !== undefined;
     const binary = body instanceof Blob;
     let r;
-    if (post) {
-      const res = await fetch(path, {method: 'POST', headers: {'Content-Type': binary ? 'application/octet-stream' : 'application/json'}, body: binary ? body : JSON.stringify(body), signal: AbortSignal.timeout(90000)});
-      r = {ok: res.ok, text: await res.text()};
-    } else r = await getOnce(path);
+    try {
+      if (post) {
+        const res = await fetch(path, {method: 'POST', headers: {'Content-Type': binary ? 'application/octet-stream' : 'application/json'}, body: binary ? body : JSON.stringify(body), signal: AbortSignal.timeout(90000)});
+        r = {ok: res.ok, text: await res.text()};
+      } else r = await getOnce(path);
+    } catch (err) { throw noAnswer(post ? 'POST' : 'GET', path, err); }
     let data = null;
     try { data = JSON.parse(r.text); } catch { /* empty body */ }
     if (!r.ok) {
@@ -1588,7 +1628,9 @@
   // which download is open: its saves (decrypted or not, or left out) and where it came from. 1.56.0: a save decrypted
   // on demand (state.slots[].decrypt) joins the same download, so it is not part of this; each decrypted save's revision
   // is kept apart (slotRevs), and a save whose revision changes is a new save, as before (revsChanged)
-  const slotsSig = st => [...(st.slots || []), ...(st.skipped || [])].map(s => s.file).sort().join('|') + '|' + st.entryId + '|' + (st.draftSession || '');
+  // 1.60.1: a save taken out of the send-back (state.removedSaves) still counts, so taking one out or putting it back keeps
+  // the unsaved edits of the others
+  const slotsSig = st => [...(st.slots || []), ...(st.skipped || []), ...(st.removedSaves || [])].map(s => s.file).sort().join('|') + '|' + st.entryId + '|' + (st.draftSession || '');
   const legacySig = st => (st.slots || []).map(s => s.file + ':' + s.revision).join('|') + '|' + st.entryId + '|' + (st.draftSession || '');   // before 1.56.0, for drafts kept across an update
   const slotRevs = st => Object.fromEntries((st.slots || []).filter(s => !s.decrypt).map(s => [s.file, s.revision]));
   const revsChanged = (was, now) => Object.entries(now).some(([f, r]) => was && f in was && was[f] !== r);
@@ -2417,6 +2459,7 @@
   function renderMain() {
     const st = S.state;
     const view = viewFor(st);
+    if (!SIDE.includes(view) && globalThis.SGExtrasStart?.take(st, view)) { S.shownView = 'vv-start'; S.mainKey = ''; globalThis.SGExtrasStart.render(main, st); return; }   // EXTRAS: ui/extras-start.js
     if (xboxUI() && !SIDE.includes(view) && (view !== 'edit' || !st.xboxCloud?.editorActive)) {
       S.shownView = 'xbox-' + view; S.mainKey = '';
       window.SGXboxFlow.renderInto(main);
@@ -3463,8 +3506,17 @@
       ${jobBox('recover')}</section>`;
   }
 
+  // 1.60.1 (pcport-160, GitHub #394): on Windows, Connect opens on Choose your console, PS5 or Xbox, and the way to open a
+  // save on this computer (a PC port of the game, a save from elsewhere) showed only after choosing PS5. A third choice
+  // under the two opens the same picker there (open-local-pick, localFold) without choosing a console.
+  const pcLocalChoice = () => onThisComputer() ? `<div class="sgpm-other">
+      <button class="sgpm-choice sgpm-local" type="button" data-act="open-local-pick">${ic('folder')}
+        <span class="sgpm-name">Open a save file from this computer</span>
+        <span class="sgpm-note">For a PC port of the game, or a save from somewhere else: a decrypted PS5 save, an Xbox, VIctory or Whiplash save, or an earlier download.</span>
+      </button>${localFold()}</div>` : '';
+
   function viewConnect() {
-    if (window.SGPlatformChoice.needsChoice()) return window.SGPlatformChoice.platformChoiceHTML();
+    if (window.SGPlatformChoice.needsChoice()) return window.SGPlatformChoice.platformChoiceHTML(pcLocalChoice());
     return (window.SGPlatformChoice.isSupported() ? '<div class="sgpm-return-row"><button class="btn quiet sgpm-return" type="button" data-sgpm-choice="reset">Choose your console</button></div>' : '') + viewPSConnect();
   }
 
@@ -3716,12 +3768,13 @@
     const busy = s.status === 'starting' || s.status === 'waiting' || s.status === 'cooling';
     const err = s.status === 'error' ? `<div class="pb-host" data-pb-key="${esc('signin|' + s.error + '|' + (s.at || s.code || ''))}">${problemCard({code: 'signin_' + (s.error || 'internal'),
         detail: [Number.isInteger(s.http) ? 'HTTP ' + s.http : '', s.detail || ''].filter(Boolean).join('\n')},
-      {ctx: {kind: 'signin', errText: () => signinError(s)}, steps: signinSteps(s)})}</div>` : '';
+      {ctx: {kind: 'signin', errText: () => signinError(s)}, steps: signinSteps(s),
+        whyHtml: s.error === 'not_saved' && NOT_SAVED_WHY[s.cause] ? `<span>${esc(NOT_SAVED_WHY[s.cause])}</span>` : undefined})}</div>` : '';
     if (g.signedIn && !busy) {
       return `
       <section class="title-card st3-head">${chip}<h1>Signed in to GarlicSaves</h1>
         ${g.username ? `<p class="gs-account">GarlicSaves account: <strong data-no-i18n>${esc(g.username)}</strong>${g.priority === true ? ' <span class="chip gs-priority">Priority</span>' : ''}</p>` : ''}
-        ${g.accountCheck || gsPrioFrom(g) ? `<details class="sh-details gs-check"><summary>Show details</summary>${gsPrioFrom(g) ? `<p class="detail">${esc(gsPrioFrom(g))}</p>` : ''}${g.accountCheck ? `<pre data-no-i18n>${esc(g.accountCheck)}</pre>` : ''}</details>` : ''}
+        ${g.accountCheck || gsPrioFrom(g) || g.configNote ? `<details class="sh-details gs-check"><summary>Show details</summary>${gsPrioFrom(g) ? `<p class="detail">${esc(gsPrioFrom(g))}</p>` : ''}${g.accountCheck ? `<pre data-no-i18n>${esc(g.accountCheck)}</pre>` : ''}${g.configNote ? `<pre data-no-i18n>${esc(g.configNote)}</pre>` : ''}</details>` : ''}
         <p>Save Garage needs your sign-in to pair, download, save edits and send saves back.</p></section>
       <div class="stack st3-body">
         ${g.refused ? `<div class="pb-host" data-pb-key="signin-refused">${problemCard('key_disabled', {ctx: {kind: 'signin'}, noFix: true})}</div>` : `<p class="st3-done">${ic('check-circle')}<span>You’re signed in. Nothing more to do here.</span></p>`}
@@ -4277,6 +4330,71 @@
       .catch(e => { x.decrypt = 'failed'; x.decryptError = {code: e.code || 'request_failed', detail: e.detail || ''}; S.mainKey = ''; renderMain(); renderPending(); });
   }
 
+  // 1.60.1 (Discord #support, flexstore.): a manual save taken out of what this download sends to the PS5 (POST
+  // /api/remove-save, engine/removedsaves.py). The PS5 takes a send-back only once its GTA VI save is deleted, so a save
+  // not sent is gone from it after the send. The download keeps it on this computer, and Put it back undoes it. Never the
+  // Autosave (Continue loads it), never the last save, never a file opened on its own.
+  const canRemoveSave = (s, st) => !!s && !st.localEdit && !!st.user && !isAuto(s) && !s.xboxContainer
+    && /^sdimg_SAVEDATASARC[0-9]{4}$/.test(s.file || '') && (st.slots || []).length + (st.skipped || []).length > 1;
+  const removeSaveBtn = (s, st) => canRemoveSave(s, st) ? `<div class="row remove-save-row"><button type="button" class="btn small quiet" data-act="remove-save" data-file="${esc(s.file)}" ${running() ? 'disabled' : ''}>${ic('trash')}Remove this save</button></div>` : '';
+  const removedLine = x => `${slotTag(x)}${x.subtitle ? ` <span data-no-i18n>${esc(missionName(x))}</span>` : ''}${saved(x.savedAt)}`;
+  function removedList(st) {
+    const out = st.removedSaves || [];
+    if (!out.length || st.localEdit) return '';
+    const busy = running();
+    return `<div class="callout info send-slots removed-saves" role="note"><strong>Removed from the send-back</strong>
+      <span>These saves stay on this computer but aren’t sent to your PS5. Put one back to send it again.</span>
+      <ul class="send-slot-list">${out.map(x => `<li><span>${removedLine(x)}</span>
+        <button type="button" class="btn small quiet" data-act="put-back-save" data-file="${esc(x.file)}" ${busy ? 'disabled' : ''}>${ic('restore')}Put it back</button></li>`).join('')}</ul></div>`;
+  }
+  // on the Send back step: what isn't sent, and what that means on the PS5
+  function removedSend(st) {
+    const out = st.removedSaves || [];
+    if (!out.length || st.localEdit) return '';
+    return `<div class="callout info send-slots removed-send" role="note"><strong>Not sent, as you chose:</strong>
+      <ul class="send-slot-list">${out.map(x => `<li><span>${removedLine(x)}</span></li>`).join('')}</ul>
+      <span>${S.overwrite ? 'You turned on Try replacing without deleting the save on the PS5, so these saves may stay on the PS5. Turn it off and delete the GTA VI save on the PS5 to be sure they go.'
+        : 'You delete the GTA VI save on the PS5 before you send, so these saves are gone from the PS5 afterwards. They stay on this computer.'}</span>
+      <div class="row"><button type="button" class="btn small quiet" data-act="go" data-view="edit">Put a save back</button></div></div>`;
+  }
+  async function removeSave(b) {
+    const st = S.state, file = b.dataset.file;
+    if (running() || !st?.selectionId || !file) return;
+    const x = (st.slots || []).find(s => s.file === file) || (st.skipped || []).find(s => s.file === file);
+    if (!x) return;
+    const name = label(x) + (x.subtitle ? ': ' + missionName(x) : '');
+    const msg = [T('Remove this save from what Save Garage sends to your PS5?'), name,
+      T('Save Garage keeps it on this computer, in this download, and you can put it back at any time. Your original copies stay as they are.'),
+      T('At the Send back step you delete the GTA VI save on your PS5, then send. The PS5 then has only the saves still listed here, so this save is gone from the PS5. If you turn on Try replacing without deleting the save on the PS5, it may stay there.')];
+    if (dirtySlots(st).some(s => s.file === file)) msg.push(T('Edits you haven’t saved to this save are lost.'));
+    if (!confirm(msg.join('\n\n'))) return;
+    b.disabled = true;
+    try {
+      const next = await api('/api/remove-save', {file, selectionId: st.selectionId});
+      delete S.drafts[file];
+      S.mainKey = '';
+      onState(next);
+      toast('Removed. It won’t be sent to your PS5.', 'ok');
+    } catch (e) {
+      b.disabled = false;
+      problemNear(b, {code: e.code || 'internal', detail: e.detail || ''});
+    }
+  }
+  async function putBackSave(b) {
+    const st = S.state, file = b.dataset.file;
+    if (running() || !st?.selectionId || !file) return;
+    b.disabled = true;
+    try {
+      const next = await api('/api/put-back-save', {file, selectionId: st.selectionId});
+      S.mainKey = '';
+      onState(next);
+      toast('Put back. It goes to your PS5 with the other saves.', 'ok');
+    } catch (e) {
+      b.disabled = false;
+      problemNear(b, {code: e.code || 'internal', detail: e.detail || ''});
+    }
+  }
+
   function viewEdit() {
     const st = S.state;
     const s = slotOf(S.slot);
@@ -4291,6 +4409,7 @@
         <div class="sh-meta">${slotTag(s)}${slotIdTag(s)}${saved(s.savedAt, newest)}${s.modified && !st.localEdit ? '<span class="m">Edited</span>' : ''}</div>
         ${pendingDec(s) ? `<h1 id="save-h">${esc(label(s))}</h1>` : `<h1 id="save-h" data-no-i18n>${esc(missionName(s))}</h1>`}
         ${noteBlock(s, 'head')}
+        ${home ? removeSaveBtn(s, st) : ''}
         ${home ? saveInfo(s) : ''}
         ${home ? `${st.user?.name ? `<p>PS5 account: <strong>${esc(st.user.name)}</strong></p>` : ''}
         ${st.titleCopy?.several ? `<p>Game copy: <strong>${gtaCopy(st.titleCopy.title, st.titleCopy.region)}</strong></p>` : ''}
@@ -4305,19 +4424,19 @@
         <button class="save" data-act="slot" data-file="${esc(x.file)}" aria-pressed="${x.file === s.file}">
           <span class="k">${slotTag(x)}${slotIdTag(x)}</span>${decInfo(x) && !missionName(x) ? '<span class="t dec-name">name shows once decrypted</span>' : `<span class="t" data-no-i18n>${esc(missionName(x))}</span>`}${noteTag(x, true)}${x.xboxContainer && x.percent != null ? `<span>${nf2.format(x.percent)}%</span>` : ''}${saved(x.savedAt, newest)}${x.modified ? '<span class="m">Edited</span>' : ''}${decState(x)}</button>`).join('')}</div>`;
     // 1.56.0: a save not decrypted yet is decrypted when it is opened; until then its state takes the place of the tasks
-    if (pendingDec(s) && !st.localEdit) return `${home ? head : sectionNav(sel)}${multi ? row : ''}
+    if (pendingDec(s) && !st.localEdit) return `${home ? head : sectionNav(sel)}${multi ? row : ''}${home ? removedList(st) : ''}
       ${returnFile ? returnPanel(s) : ''}
       <section id="panel" class="dec-panel" aria-live="polite">${decPanel(s)}</section>`;
     // in a section the slim bar names the save (its h1), and the other saves wait one click away under Change save
     return `
-      ${home ? head + stepGuide('edit') + autoNote + (multi ? row : '') : sectionNav(sel) + (multi ? `<details class="other-save change-save" data-keep="changeSave" ${S.keep.changeSave ? 'open' : ''}><summary>${ic('chevron-down')}Change save</summary>${row}</details>` : '')}
+      ${home ? head + stepGuide('edit') + autoNote + (multi ? row : '') + removedList(st) : sectionNav(sel) + (multi ? `<details class="other-save change-save" data-keep="changeSave" ${S.keep.changeSave ? 'open' : ''}><summary>${ic('chevron-down')}Change save</summary>${row}</details>` : '')}
       ${st.reuseSummary?.localGroup ? `<div class="callout info reused">Save Garage used an earlier download again instead of copying the saves from the PS5.${st.reuseSummary.sourceDate ? ` Download date: ${when(st.reuseSummary.sourceDate)}` : ''}</div>` : ''}
       ${snapshotNote(st)}
       ${st.localEdit ? '' : `${WDC_HOST}
       ${returnFile ? returnPanel(s) : ''}
       ${s.recovered && !returnFile ? `<div class="callout info recovered">This save holds your file from this computer now, and it goes to the PS5 with the rest of this download. It keeps its own mission title on the PS5.</div>${S.journeyFrom && st.recoveredSlot === s.file ? `<div class="plat-journey">${journey('send', S.journeyFrom, true)}</div>` : ''}` : ''}`}
       ${(st.skipped || []).length ? `<div class="callout skipped"><div>Save Garage couldn’t read these saves, so they can’t be edited this time. They stay on the PS5 as they are, and you can edit the other saves as usual. Downloading again later may help.<ul class="skipped-list">${st.skipped.map(x => `
-        <li><span>${label(x)}</span>: <span data-no-i18n>${esc(skippedName(x))}</span>${saved(x.savedAt)}${SKIP_NOTE[x.why] ? ` <span class="note">${SKIP_NOTE[x.why]}</span>` : ''}</li>`).join('')}</ul></div></div>` : ''}
+        <li><span>${label(x)}</span>: <span data-no-i18n>${esc(skippedName(x))}</span>${saved(x.savedAt)}${SKIP_NOTE[x.why] ? ` <span class="note">${SKIP_NOTE[x.why]}</span>` : ''}${canRemoveSave(x, st) ? ` <button type="button" class="btn small quiet" data-act="remove-save" data-file="${esc(x.file)}" ${running() ? 'disabled' : ''}>${ic('trash')}Remove this save</button>` : ''}</li>`).join('')}</ul></div></div>` : ''}
       ${home ? taskHub(s) : ''}
       ${home && st.localEdit ? `<div class="edit-local">${xboxUI() ? window.SGXboxFlow.localPanel() : localPanel(s)}</div>` : ''}
       <section ${home ? 'id="panel" aria-labelledby="glance-h"' : `role="tabpanel" id="panel" aria-labelledby="tab-${sel}"`}>${home ? `<h2 class="h3 glance-h" id="glance-h">At a glance</h2>` : ''}${panel(s)}</section>
@@ -4362,6 +4481,7 @@
   function panel(s) {
     if (!SECTIONS.some(([id]) => id === S.tab) || S.tab === 'overview') return panelOverview(s);
     if (S.tab === 'fix') return panelFix(s);
+    if (S.tab === 'extras') return globalThis.SGExtras ? globalThis.SGExtras.panel(s) : loading('Loading Extras…');   // EXTRAS: ui/extras-main.js
     if (S.tab === 'trophies') return S.trophies[s.file]?.failed ? failed(S.trophies[s.file].failed) : S.trophies[s.file] ? panelTrophies(s) : loading('Reading this save…');
     if (S.tab === 'money') return panelMoney(s);
     if (S.tab === 'wardrobe') return S.catalog?.failed ? failed(S.catalog.failed) : S.items[s.file]?.failed ? failed(S.items[s.file].failed) : panelWardrobe(s);
@@ -4508,6 +4628,7 @@
     }
     for (const c of a.ammo || []) d.ammo[`${c.inv}:${c.idx}`] = c;
     for (const c of a.stats || []) d.stats[`${c.group}:${c.row}`] = c;
+    if (globalThis.SGExtras) globalThis.SGExtras.seed(d, a);   // EXTRAS: the Extras' saved edits (ui/extras-main.js)
     S.drafts[s.file] = d;
     const G = S.garage[s.file];
     if (d.garage && G && !G.failed && !G.problem) gaTidy(s.file);
@@ -4577,7 +4698,8 @@
                            ...(consCount(d.missingAmmo) ? {missingAmmo: JSON.parse(JSON.stringify(d.missingAmmo))} : {}),
                            ...(ofCount(d.outfits) ? {outfits: ofEdit(d.outfits)} : {}),
                            ...(eqCount(d.equip) ? {equip: JSON.parse(JSON.stringify(d.equip))} : {}),
-                           ...(oeCount(d.outfitEditor) ? {outfitEditor: oeEdit(d.outfitEditor)} : {})});
+                           ...(oeCount(d.outfitEditor) ? {outfitEditor: oeEdit(d.outfitEditor)} : {}),
+                           ...(globalThis.SGExtras ? globalThis.SGExtras.list(d) : {})});   // EXTRAS: ui/extras-main.js
   // the Completion parts the 100% checklist counts, one change each
   const COMP_PARTS = ['compendium', 'discovery', 'challenges', 'gyms', 'activities', 'robberies', 'fencing', 'activities2', 'hoops', 'vehicles', 'collectibles', 'tasks', 'gangs', 'sidemissions'];
   const partCount = c => COMP_PARTS.filter(k => c && c[k]).length;
@@ -4648,7 +4770,8 @@
   const editCount = (d, file) => Object.keys(d.money).length + Object.keys(d.ammo).length + Object.keys(d.stats).length + worldCount(d.world)
                          + Object.keys(d.raw || {}).length + compCount(d.completion, file) + gunCount(d.guns) + wdCount(d.items) + rmCount(d.removeItems) + rcCount(d.removeClothes) + scCount(d.slotsCleanup) + ggCount(d.gunGear) + (d.fixVariants ? 1 : 0) + gaCount(d.garage)
                          + shCount(d.storyHair) + ttCount(d.tattoos) + bbCount(d.barber) + nlCount(d.nails) + clCount(d.charLooks) + ndCount(d.npcDress) + fiCount(d.fixInventory) + mcCount(d.mmChar)
-                         + ccCount(d.consumables) + consCount(d.missingAmmo) + ofCount(d.outfits) + eqCount(d.equip) + oeCount(d.outfitEditor);
+                         + ccCount(d.consumables) + consCount(d.missingAmmo) + ofCount(d.outfits) + eqCount(d.equip) + oeCount(d.outfitEditor)
+                         + (globalThis.SGExtras ? globalThis.SGExtras.count(d) : 0);   // EXTRAS: an Extras edit alone shows the Save bar too
   const stable = v => v && typeof v === 'object' && !Array.isArray(v) ? `{${Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stable(v[k])).join(',')}}` : JSON.stringify(v);
   const worldKey = w => stable(w || {});
   const mapListKey = m => Object.fromEntries(Object.entries(m || {}).filter(([, v]) => Array.isArray(v) && v.length).map(([k, v]) => [k, [...v].sort()]));
@@ -4669,7 +4792,8 @@
   const norm = e => JSON.stringify(['money', 'ammo', 'stats'].map(k => (e?.[k] || []).map(c => [c.inv, c.idx, c.group, c.row, c.newValue]).sort())) + worldKey(e?.world)
     + JSON.stringify((e?.raw || []).map(c => [rawKey(c.section, c.path), c.newValue]).sort()) + worldKey(e?.completion) + gunsKey(e?.guns) + '|' + itemsKey(e?.items) + '|' + rmKey(e?.removeItems) + '|' + rcKey(e?.removeClothing) + scKey(e?.slotsCleanup) + '|' + ggKey(e?.gunGear) + '|' + gaSig(e?.garage)
     + '|' + stable(shEdit(e?.storyHair)) + '|' + ttKey(e) + '|' + stable(bbEdit(e?.barber)) + '|' + stable(nlEdit(e?.nails)) + '|' + stable(clEdit(e?.charLooks)) + (ndCount(e?.npcDress) ? '|nd' + stable(ndEdit(e.npcDress)) : '') + (e?.mmChar ? '|mc' + stable(e.mmChar) : '')
-    + '|' + stable(ccEdit(e?.consumables)) + '|' + gunsKey(e?.missingAmmo) + '|' + ofKey(e?.outfits) + '|' + stable(eqEdit(e?.equip)) + '|' + stable(oeEdit(e?.outfitEditor)) + '|' + (e?.fixVariants === true ? 'v' : '') + '|' + [...(e?.fixInventory?.characters || [])].sort().join(',');          // missing ammo's picks have the guns' shape {who: [ids]}; consumables' {who: {id: count | 'max'}} (ccEdit); outfits add {who: {add, clear}}
+    + '|' + stable(ccEdit(e?.consumables)) + '|' + gunsKey(e?.missingAmmo) + '|' + ofKey(e?.outfits) + '|' + stable(eqEdit(e?.equip)) + '|' + stable(oeEdit(e?.outfitEditor)) + '|' + (e?.fixVariants === true ? 'v' : '') + '|' + [...(e?.fixInventory?.characters || [])].sort().join(',')          // missing ammo's picks have the guns' shape {who: [ids]}; consumables' {who: {id: count | 'max'}} (ccEdit); outfits add {who: {add, clear}}
+    + (e?.extras || e?.extrasGameSlots ? '|xt' + stable(e.extras || {}) + stable(e.extrasGameSlots || {}) : '');   // EXTRAS: Extras edits count as changes
   const dirty = s => norm(draftList(draftOf(s.file))) !== norm(s.applied);
 
   // ---- unsaved edits kept across a restart (1.53.0, sv3; engine/drafts.py). Each save's draft goes to Save Garage's
@@ -6445,7 +6569,7 @@
   const NW3_KEY = 'sg-wdx-preview';
   const NW3 = {on: null, root: null, run: null, inst: null, failed: '', reveal: false, again: false, edit: null};   // edit: oeOpen's request (1.60.0)
   function nw3On() {
-    if (NW3.on == null) { try { NW3.on = localStorage.getItem(NW3_KEY) === '1'; } catch { NW3.on = false; } }
+    if (NW3.on == null) { try { NW3.on = localStorage.getItem(NW3_KEY) !== '0'; } catch { NW3.on = true; } }   // EXTRAS: the new Wardrobe is on unless turned off
     return NW3.on;
   }
   function nw3Set(on) {
@@ -8309,9 +8433,18 @@
         <pre data-no-i18n>${esc(lines.join('\n'))}</pre>
         <p class="note">If a shop is still stuck after Remove, report it with these lines and two saves: the edited save after the game has loaded it and saved again (download it from the PS5 again), and a save from before the first edit if you still have one.</p></details>`;
   }
+  // tattooclear: the tattoos the Remove button leaves (the ones bought in the game, 'tattoosLeft'), said with their number,
+  // and the Tattoos list's take-off for all of them; and a look's own tattoos, which only the own look takes off
+  function wdTattoosLeft(s, who) {
+    const n = S.items[s.file]?.removable?.[who]?.tattoosLeft?.length || 0, look = ttLookNote(s.file, who);
+    if (!n) return look;
+    return `<p class="note">${esc(who === 'jason' ? `${nf.format(n)} of Jason’s tattoos stay on: the ones bought in the game, which this button leaves.` : `${nf.format(n)} of Lucia’s tattoos stay on: the ones bought in the game, which this button leaves.`)}
+        ${esc('To take every tattoo off, use the button below or Clothing & style > Tattoos.')}${wdExp() ? '' : ` ${esc('Taking a tattoo off is experimental.')} ${esc(WD_EXP_GO)}`}</p>
+      <div class="row">${ttAllOffBtn(s.file, who)}</div>${look}`;
+  }
   function wdRemoveShops(s, who) {
     const rem = S.items[s.file]?.removable?.[who];
-    if (!rem || !rem.count) { const why = salonDetails(s, who); return why ? `<div class="wd-foot wd-fixshops">${why}</div>` : ''; }
+    if (!rem || !rem.count) { const why = wdTattoosLeft(s, who) + salonDetails(s, who); return why ? `<div class="wd-foot wd-fixshops">${why}</div>` : ''; }
     const d = draftOf(s.file);
     const on = rem.items.every(i => d.removeItems[`${who}:${i}`]);
     const kinds = WD_REMOVE_LABELS.filter(([k]) => rem.byKind?.[k]).map(([k, label]) => `${nf.format(rem.byKind[k])} ${label}`).join(', ');
@@ -8324,6 +8457,7 @@
         ${rem.byKind?.tattoo ? `<p class="note">A tattoo now comes out together with the part of each look that wears it, so it doesn’t stay on once its row is gone. ${riskTag('experimental')}</p>` : ''}
         ${rem.byKind?.piercing ? `<p class="note">Piercings now come out too, each together with the part of every look and outfit that wears it, so none stays on once its row is gone. Buy the ones you want again in the game. ${riskTag('experimental')}</p>` : ''}
         ${rem.wornOnly ? `<p class="note">${esc(`${nf.format(rem.wornOnly)} of these tattoos are still worn with no row left: an earlier Remove took the row and left the part the game wears.`)}</p>` : ''}
+        ${wdTattoosLeft(s, who)}
         ${salonDetails(s, who)}</div>`;
   }
   // Inventory slots (1.57.1, sviviid on Discord; engine invslots.py, GET /api/items 'slots'): Lucia had 5,891 items, past
@@ -8909,6 +9043,39 @@
     const more = mine.length > shown.length ? `<div class="more"><button class="btn small" data-act="wd-tt-more">${esc(`Show more (${nf.format(mine.length - shown.length)} left)`)}</button></div>` : '';
     return `<p class="note tt-count">${esc(`${nf.format(mine.length)} tattoos shown.`)}</p><ul class="wd-list tt-list">${rows}</ul>${more}`;
   }
+  // tattooclear (sxk.de on Discord, 12 Dec 2026: "Remove all Tattoos etc." and both characters kept their tattoos): the
+  // Remove button under Tools & hair only takes out catalogue tattoos (engine items.removable_status 'tattoosLeft' has
+  // the rest: the ones bought in the game). ttAllHave: every tattoo a character has now (engine tattoos.read, owned or
+  // worn); "Take off all of <who>'s tattoos" stages each as this list's take-off (d.tattoos op 'remove', engine
+  // tattoos.apply: rows and kits together), experimental as every take-off, from the list and from the Remove button
+  function ttAllHave(file, who) {
+    const c = S.items[file]?.tattoos?.characters?.[who];
+    if (!c || c.problem) return [];
+    return Object.entries({...(c.have || {}), ...(c.otherHave || {})}).filter(([, h]) => h.owned || h.worn).map(([id]) => id);
+  }
+  function ttAllOff(file, who) {
+    const ids = ttAllHave(file, who), d = draftOf(file).tattoos || {};
+    return ids.length > 0 && ids.every(id => d[`${who}:${id}`] && ttOp(d[`${who}:${id}`]) === 'remove');
+  }
+  function ttAllOffBtn(file, who) {
+    const n = ttAllHave(file, who).length;
+    if (!n) return '';
+    const on = ttAllOff(file, who);
+    const label = on ? (who === 'jason' ? 'Keep Jason’s tattoos' : 'Keep Lucia’s tattoos')
+      : who === 'jason' ? `Take off all of Jason’s tattoos (${nf.format(n)})` : `Take off all of Lucia’s tattoos (${nf.format(n)})`;
+    return `<button type="button" class="btn small${on ? ' quiet' : ''}" data-act="wd-tt-off" data-who="${who}" aria-pressed="${on}" ${on || wdExp() ? '' : 'disabled'}>${ic(on ? 'restore' : 'trash')}${esc(label)}</button>`;
+  }
+  // mzoe8466 (Discord, 12 Dec 2026): after an NPC swap Lucia had the look's tattoo and found no way to take it off. A
+  // look's own tattoos (engine charlooks.read 'lookTattoos') are in no tattoo list here; putting the own look back in NPC
+  // swap takes them out with the rest of the look, so the Tattoos list and the Remove button say so
+  function ttLookNote(file, who) {
+    const n = S.items[file]?.charLooks?.characters?.[who]?.lookTattoos?.length;
+    if (!n) return '';
+    return `<p class="note tt-look"><span>${esc(who === 'jason' ? `${nf.format(n)} of Jason’s tattoos come with the look from NPC swap, so no tattoo button here takes them off.`
+      : `${nf.format(n)} of Lucia’s tattoos come with the look from NPC swap, so no tattoo button here takes them off.`)}</span>
+      <span>${esc(who === 'jason' ? 'Putting Jason’s own look back in NPC swap takes them off, with the rest of that look.' : 'Putting Lucia’s own look back in NPC swap takes them off, with the rest of that look.')}</span>
+      <button type="button" class="link" data-act="ns-open" data-who="${who}">Open NPC swap</button></p>`;
+  }
   // tatfix-155: the tattoos a character has that aren't from their own parlours (the other character's, or one no table
   // knows, as an old "Add everything" or another tool wrote them): listed so they can be taken off, never added.
   function ttOtherList(s, who) {
@@ -8958,9 +9125,9 @@
     // EXPCODES' FORK: one click for every parlour tattoo (owned + worn), and the "only taken off" ones worn too where they are owned
     const missing = (R.offer || []).filter(o => o.who === who && !ttState(c, draftOf(s.file).tattoos || {}, who, o.id).show.worn).length;
     const picked = Object.values(draftOf(s.file).tattoos || {}).filter(p => p.owner === who).length;
-    const allBar = `<div class="mm-pe-foot tt-all">
+    const allBar = `<div class="mm-pe-foot tt-all">${ttAllOffBtn(s.file, who)}
         ${picked ? `<button type="button" class="btn small quiet" data-act="wd-tt-all">${esc(`Undo ${nf.format(picked)} tattoo picks`)}</button>` : ''} ${PM_BADGE}</div>`;
-    return head + intro + how + tools + allBar + `<div id="tt-items">${ttList(s, who)}</div>` + ttOtherList(s, who);
+    return head + intro + how + tools + ttLookNote(s.file, who) + allBar + `<div id="tt-items">${ttList(s, who)}</div>` + ttOtherList(s, who);
   }
   function onTattoo(el) {
     const s = slotOf(S.slot);
@@ -9881,7 +10048,7 @@
     'Weight: upper arm': 'Makes the upper arms thinner (−1.0) or thicker (+1.0).',
   };
   const CL_SL_CONTROL = 'A body control the game doesn’t name; try small steps and check in game.';
-  const CL_SL_SCALE = '0 leaves that part as the body already is; minus makes it smaller or thinner, plus bigger or fuller; Muscle goes from 0 to 1.0.';
+  const CL_SL_SCALE = '0 leaves that part as the body already is; minus makes it smaller, thinner or lower, plus bigger, fuller or higher; Muscle goes from 0 to 1.0.';
   const clSlHelp = x => Object.hasOwn(CL_SL_HELP, x.name) ? CL_SL_HELP[x.name] : /: control [0-9a-f]{8}$/.test(x.name) ? CL_SL_CONTROL : '';
   const CL_SL_STATUS = 'Experimental, tested on PS5 by players';
   const CL_SL_TESTED = 'Tested on a PS5 by players: the body changed in the game with no problems. Not tested on an Xbox yet. Keep a backup of your save.';
@@ -18438,8 +18605,8 @@
   // to _04 cdfb47ab, db37e224, f9951ee2, 06f8b9a9. Tested on an Xbox Series X on normal cars (12 Dec 2026): the glass
   // stops bullets (a window let down can't be put up again, as on the game's own bulletproof cars); either tire grade
   // makes run-flats (spike strips still deflate them); body _03 stops bullets (explosions still wreck the car); body _04
-  // alone did not, nor did body _01 on a factory Windsor Drop (13 Dec 2026); _02 is untested. The page only adds: a car
-  // that already has a grade of a kind keeps it, untouched. 'ok' are the grades seen working on a console.
+  // alone did not. Body _01 and _02 (on some of the game's own builds) are untested. One grade of a kind at a time: a
+  // car with another grade gets it swapped, not a second one beside it. 'ok' are the grades seen working on a console.
   const ST_ARMOR = [
     {k: 'bw', kind: 'windows', best: 'b8f23806', grades: {b8f23806: 1}, ok: ['b8f23806'], label: 'Bulletproof windows',
       what: 'Bullets don’t break the glass. A window you let down can’t be put up again, as on the game’s own bulletproof cars.'},
@@ -18448,7 +18615,7 @@
     {k: 'bb', kind: 'body', best: 'f9951ee2', grades: {cdfb47ab: 1, db37e224: 2, f9951ee2: 3, '06f8b9a9': 4}, ok: ['f9951ee2'], label: 'Bulletproof body',
       what: 'The body stops bullets. Explosions can still wreck the car.'}];
   const ST_ARMOR_WEAK = {'06f8b9a9': 'This car already has body grade 4, which alone didn’t stop bullets on an Xbox. Save Garage leaves armour a car already has as it is.',
-    cdfb47ab: 'This car already has body grade 1, which didn’t stop bullets on an Xbox (a factory Windsor Drop). Save Garage leaves armour a car already has as it is.',
+    cdfb47ab: 'This car already has body grade 1, not tested on a console yet. Save Garage leaves armour a car already has as it is.',
     db37e224: 'This car already has body grade 2, not tested on a console yet. Save Garage leaves armour a car already has as it is.'};
   const ARMOUR_NOTE = 'The game’s own armour parts, the ones its bulletproof cars carry. Only added to a car that has none of that kind; armour a car already has is never taken off. Tested on an Xbox on normal cars, not tested on a PS5 yet: explosions still wreck the car and spike strips still deflate the tires. Keep a backup of your save.';
   // the armour a car being added comes with (read(): its standout's or its model's record, {kind: grade})
@@ -26362,7 +26529,7 @@
     const stunt = S.stuntKeys[S.slot] || new Set();
     n.completion = compCount(d.completion, S.slot); n.world = worldCount(d.world) - (d.world?.teleport ? 1 : 0); n.teleport = d.world?.teleport ? 1 : 0; n.data = Object.keys(d.raw || {}).length; n.wardrobe = wdCount(d.items) + rmCount(d.removeItems) + rcCount(d.removeClothes) + scCount(d.slotsCleanup) + ggCount(d.gunGear) + ofCount(d.outfits) + eqCount(d.equip) + oeCount(d.outfitEditor) + (d.fixVariants ? 1 : 0) + fiCount(d.fixInventory); n.garage = gaCount(d.garage);
     n.wardrobe += shCount(d.storyHair) + ttCount(d.tattoos) + bbCount(d.barber) + mcCount(d.mmChar) + clCount(d.charLooks) + ndCount(d.npcDress);   // a story hairstyle (storyhair.py), a tattoo (tattoos.py), the Barber (barber.py), Character looks (charlooks.py), Character glitches (mmchar.py, expcodes' fork)
-    n.npcswap = nsCount(d);                    // NPC swap (1.59.0): the same Character looks and model swap picks, counted where they are made too
+    n.npcswap = nsCount(d); n.extras = globalThis.SGExtras ? globalThis.SGExtras.count(d) : 0;   // EXTRAS                    // NPC swap (1.59.0): the same Character looks and model swap picks, counted where they are made too
     n['world-lucia'] = worldWho(d.world, 'lucia'); n['world-jason'] = worldWho(d.world, 'jason');   // the Lucia and Jason columns (1.53.0)
     for (const k of Object.keys(d.stats)) n[stunt.has(k) ? 'completion' : feat.has(k) ? 'stats' : 'all']++;
     for (const el of $$('[data-count]')) el.textContent = n[el.dataset.count] || '';
@@ -26636,7 +26803,7 @@
       + (ch.length > 60 ? `<li><span>${esc(missionName(x))}: and ${nf.format(ch.length - 60)} more changes</span><span></span></li>` : '') ||
       `<li><span>${esc(missionName(x))}</span><span>edited</span></li>`; }).join('')}</ul></div>` : '';
     const all = sortedSlots(st), newest = newestOf(all);
-    const total = Math.max(st.fileCount || 0, all.length);
+    const total = Math.max((st.fileCount || 0) - (st.removedSaves || []).length, all.length);   // 1.60.1: less what isn't sent
     const allList = all.length ? `<div class="panel"><h2 class="h3">All ${total} saves are sent back</h2>
       <p class="detail">Everything the PS5 had for ${esc(st.user?.name || 'this account')} in GTA VI goes back, not only the save you edited. Edited saves carry your changes. The others are sent exactly as downloaded.</p>
       <details class="other-save" data-keep="sendList" ${S.keep.sendList ? 'open' : ''}><summary>${ic('chevron-down')}Show the saves</summary>
@@ -26677,6 +26844,7 @@
         ${uploading ? '' : ipv6PathCard(st)}
         ${uploading || NO_FILES.includes(job.hint) ? '' : sendMusts(total)}
         ${uploading ? '' : sendSlots(st, edited)}
+        ${uploading ? '' : removedSend(st)}
         ${edited.some(x => x.file === AUTOSAVE) ? autosaveWarn('send') : ''}
         ${accountChoice(st)}
         ${uploading && job.stage !== 'key_gate' && keyBlock(st) && !sendKeys(job)?.by && !sendRefusal(job) ? keyBusyCard(keyBlock(st), true) : ''}
@@ -26768,8 +26936,10 @@
     const people = PEOPLE.map(([name, where, what]) => `<li><b data-no-i18n>${esc(name)}</b>${where ? ` <span>${where}</span>` : ''}<span class="what">${what}</span></li>`).join('');
     return `
       <section class="title-card"><h1>Credits</h1>
-        <p>Save Garage builds on the work of the projects and people below.</p>
-        <p class="note">Come say hello in the Save Garage community: <a href="${esc(dcInvite())}" data-sg-discord target="_blank" rel="noopener noreferrer">${esc('Join our Discord')}</a></p></section>
+        <p data-vv-keep><strong>Vice Versa is an unofficial, modified version of Save Garage, not the official one. NotHGM doesn’t make, check or support it.</strong></p>
+        <p data-no-i18n data-vv-keep>Based on Save Garage by NotHGM (<a href="https://github.com/NotHGM/save-garage" target="_blank" rel="noopener noreferrer">https://github.com/NotHGM/save-garage</a>). <a href="https://savegarage.dev/support" target="_blank" rel="noopener noreferrer">Support official Save Garage</a></p>
+        <p data-vv-keep>Vice Versa adds an Extras section (forced looks, bulletproof cars, encounter resets, a safety scan, Did it stick, the Save Vault and Scout) and NPC swap pictures loaded from GTA VI Explorer, the fan website named under 3D models below. Everything else is Save Garage, built on the work of the projects and people below.</p>
+        <p class="note" data-vv-keep>The Save Garage community is on its Discord: <a href="${esc(dcInvite())}" data-sg-discord target="_blank" rel="noopener noreferrer">Save Garage’s Discord</a>. It’s for official Save Garage: please don’t ask there about Vice Versa.</p></section>
       <div class="credits">
         <section aria-labelledby="cr-code"><h2 id="cr-code">Built on</h2>
           <ul class="made">${made}</ul></section>
@@ -27244,6 +27414,7 @@
     ['Save data', [W_EDIT], 'json raw save data inspect read-only', {tab: 'data'}],
     ['Trophies', [W_EDIT], 'trophy trophies platinum awards', {tab: 'trophies'}],
     ['Profile awards', [W_EDIT, 'Trophies'], 'awards profile', {tab: 'trophies', find: 'Profile awards'}],
+    ['Extras', [W_EDIT], 'extras forced look nightwear game slot bulletproof windows run-flat tyres tires armor encounters cooldowns re-rob safety scan did it stick vault scout', {tab: 'extras'}],   // EXTRAS
     ['Fix a problem', [W_EDIT], 'repair broken stuck fix', {tab: 'fix'}]];
   // the problems players bring to Discord, in their words, each opening the tool or answer that fixes it (Fix a problem):
   // [problem, what to do, target]
@@ -29157,6 +29328,8 @@
     if (a === 'enc-export') { encExport(); return; }                    // the edited save encrypted again for the PS5
     if (a === 'saved-edit') { openLocalSave('/api/local-reopen', {id: b.dataset.id}); return; }
     if (a === 'local-delete') { deleteLocalItem(b); return; }
+    if (a === 'remove-save') { removeSave(b); return; }                 // 1.60.1: out of the send-back (removedSaves)
+    if (a === 'put-back-save') { putBackSave(b); return; }
     if (a === 'choose-backup') {                 // a download, or a copy recovered into one
       if (running()) return;
       pickSay(null);
@@ -29775,6 +29948,21 @@
         else if (d.tattoos) { for (const k of Object.keys(d.tattoos)) if (d.tattoos[k].owner === who) delete d.tattoos[k]; if (!ttCount(d.tattoos)) delete d.tattoos; }
         wdRender(true); return;
       }
+      if (a === 'wd-tt-off') {                         // tattooclear: every tattoo the character has taken off, or kept again
+        const who = b.dataset.who;
+        if (!['lucia', 'jason'].includes(who)) return;
+        const d = draftOf(s.file), ids = ttAllHave(s.file, who), on = ttAllOff(s.file, who);
+        if (!on && !wdExp()) { toast(T(WD_EXP_GO)); return; }
+        for (const id of ids) {
+          const k = `${who}:${id}`;
+          if (on) { if (d.tattoos?.[k] && ttOp(d.tattoos[k]) === 'remove') delete d.tattoos[k]; }
+          else (d.tattoos ||= {})[k] = {owner: who, item: id, op: 'remove'};
+        }
+        if (d.tattoos && !ttCount(d.tattoos)) delete d.tattoos;
+        wdRender(true);
+        $(`[data-act="wd-tt-off"][data-who="${CSS.escape(who)}"]`)?.focus({preventScroll: true});
+        return;
+      }
       if (a === 'wd-tt-more') { W.ttLimit = (W.ttLimit || WD_PAGE) + WD_PAGE * 3; const m = $('#tt-items'); if (m) m.innerHTML = ttList(s, W.who); return; }
       if (a === 'wd-tattoos') { W.sub = 'clothing'; W.cat = 'tattoos'; wdRender(true); $('#wd-tab-clothing')?.focus({preventScroll: true}); return; }
       if (a === 'wd-all') { wdAddAll(s.file, W.who, wdActiveCat(), W.gun); wdRender(true); return; }
@@ -30332,7 +30520,7 @@
     S.saveAsk = null;
     const d = draftList(draftOf(s.file));
     const none = !d.money.length && !d.ammo.length && !d.stats.length && !Object.keys(d.world).length && !d.raw.length && !compCount(d.completion, s.file) && !gunCount(d.guns) && !d.items?.add?.length && !d.removeItems?.remove?.length && !d.removeClothing && !d.gunGear && !d.fixVariants && !d.fixInventory && !d.garage && !d.consumables && !d.missingAmmo && !d.outfits && !d.equip && !d.outfitEditor && !d.storyHair && !ttCount(d.tattoos) && !bbCount(d.barber) && !d.mmChar
-      && !d.charLooks && !d.npcDress && !d.nails && !d.slotsCleanup;   // 1.58.0: a Character look, nails or a bank cleanup alone is an edit too (Discord
+      && !d.charLooks && !d.npcDress && !d.nails && !d.slotsCleanup && !(globalThis.SGExtras && globalThis.SGExtras.count(d));   // EXTRAS   // 1.58.0: a Character look, nails or a bank cleanup alone is an edit too (Discord
     // 1580835771663908890, Xbox, 1.57.0: a look picked on an untouched save was refused as no_change, on any console)
     if (none && !s.modified) { saveRefused('no_change'); return false; }          // was a silent return
     if (none) {                                // this save's original only: the other saves keep their edits, saved or not
@@ -30846,4 +31034,9 @@
   api('/api/network', {}).catch(() => {});
   poll();
   openHash();
+  // EXTRAS: what ui/extras-main.js (the Extras section) uses of this page; nothing here changes without it
+  window.SGExtrasHost = {S, slotOf, draftOf, draftList, wdKey, rawKey, api, toast, ic, esc, sign, isAuto: s => !!s && (s.sizeLimit != null || /sdmemory|SARC0015/i.test(s.file || '') || s.inner === 'SARC0015'),
+    gaDraft, redraw: () => { S.mainKey = ''; renderMain(); renderPending(); renderCounts(); }, go: tab => { S.tab = tab; S.mainKey = ''; renderMain(); renderCounts(); window.scrollTo(0, 0); },
+    find: FIND, findGo, TASKS, MORE_TOOLS, SECTIONS, view: () => viewFor(S.state), T, onState, xboxUI};   // EXTRAS: the tool list (ui/extras-nav.js)
+  if (globalThis.SGExtras) globalThis.SGExtras.ready();
 })();
