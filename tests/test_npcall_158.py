@@ -295,7 +295,7 @@ const src = js.slice(js.indexOf('  // ---- Character looks'), js.indexOf('  // -
 const store = {};
 const ctx = {
   S: {items: {f: {charLooks: R}}, wd: {}, slot: 'f'}, esc: v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c])),
-  ic: n => `<i:${n}>`, T: s => s, nf: new Intl.NumberFormat('en-US'), riskTag: r => `<risk:${r}>`, testedBadge: k => `<tested:${k}>`, sign: r => `<sign:${r}>`, EXP: true,
+  ic: n => `<i:${n}>`, T: s => s, nf: new Intl.NumberFormat('en-US'), riskTag: r => `<risk:${r}>`, isAuto: () => false, testedBadge: k => `<tested:${k}>`, sign: r => `<sign:${r}>`, EXP: true,
   WD_EXP_GO: 'Turn on Experimental options', wd3Fold: (k, s, b) => `<fold ${s}>${b}</fold>`, wd3Problem: x => `<problem ${x.title}>`,
   ERR: {}, D: {}, draftOf: f => ctx.D, mdFreeSlot: () => '9dc7a0b3', ofLeft: () => 3, slotOf: () => ({file: 'f'}), toast: m => { ctx.last = m; },
   wdRender() {}, $: () => null, CSS: {escape: s => s}, localStorage: {getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }},
@@ -495,8 +495,10 @@ class GameData(unittest.TestCase):
             jo = p['model'][2:] if p['model'].startswith('0x') else by_name[p['model']]
             vs = data[res[jo]]
             have = {it['item'] for v in vs for it in v['items']}
+            # 1.61.0 (bones): a bald character's look keeps the player's own hair (gen_charlooksnpc BALD, OWN_HAIR)
+            own = set(N.OWN_HAIR[p['who']]) if p['model'] in N.BALD else set()
             for g in ('face', 'hair', 'body', 'outfit'):
-                self.assertFalse([k for k, _ in p[g] if k not in have and k not in fill], (p['id'], g))
+                self.assertFalse([k for k, _ in p[g] if k not in have and k not in fill | own], (p['id'], g))
             # no beard or stubble of Jason's that isn't the character's own (GitHub #312)
             self.assertFalse([k for k, _ in p['face'] if int(k, 16) in L._BEARD and k not in have], p['id'])
             kinds = G.classify(vs, {})

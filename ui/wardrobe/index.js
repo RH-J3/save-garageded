@@ -78,7 +78,8 @@ export function statusCounts(outfit, check) {
 }
 
 function shellHtml(who) {
-  const b = w => `<button type="button" class="wdx-who-b" data-wdx-who="${w}" aria-pressed="${who === w}"><span class="wdx-tube" aria-hidden="true"></span><span data-no-i18n>${WHO_NAME[w]}</span></button>`;
+  // 1.61.0 (wdxui): each button carries the character's portrait in its tube ring (the page's own avatar art)
+  const b = w => `<button type="button" class="wdx-who-b" data-wdx-who="${w}" aria-pressed="${who === w}"><span class="wdx-tube" aria-hidden="true"><img src="art/${w}-avatar-256.webp" alt="" width="34" height="34" decoding="async"></span><span data-no-i18n>${WHO_NAME[w]}</span></button>`;
   const panel = (name, label, iconId, top = '') => `<section class="wdx-panel wdx-p-${name}" data-wdx-panel-of="${name}" aria-labelledby="wdx-h-${name}">
       <h3 class="wdx-ph" id="wdx-h-${name}">${icon(iconId)}<span>${label}</span></h3>${top}
       <div class="wdx-${name}" data-wdx-region="${name}"></div></section>`;
@@ -638,7 +639,9 @@ function drawNpc(ctx) {
   }
   if (!L || !Array.isArray(L.presets)) { el.hidden = true; el.textContent = ''; delete el.dataset.wdxNpcKey; return; }
   const exp = !!charsInfo(ctx)?.experimental, sel = npc && x.id ? x.id : '', g = p => p.confirmed ? 'confirmed' : p.kind === 'people' ? 'people' : 'story';
-  const key = JSON.stringify([who, label, sel, exp, !!x?.staged, L.presets.length]);
+  // (1.61.0, wdx3d: lane A's hook) the "keeps the player's own model" note only while the stage doesn't draw the NPC's own
+  const m3 = !!sel && (() => { try { return ctx.viewer?.stats?.()?.model === sel; } catch { return false; } })();
+  const key = JSON.stringify([who, label, sel, exp, !!x?.staged, L.presets.length, m3]);
   el.hidden = false;
   if (el.dataset.wdxNpcKey === key) return;                  // the same: no redraw (keeps the picker's focus)
   el.dataset.wdxNpcKey = key;
@@ -651,7 +654,7 @@ function drawNpc(ctx) {
     ${exp ? '' : '<p class="wdx-fine">Turn on Experimental options to pick a model.</p>'}
     ${npc && x.staged ? '<p class="wdx-fine">Not in the save yet: it goes in when you press Save edits.</p>' : ''}
     <details class="wdx-npc-more"><summary>About dressing a model</summary>
-      ${npc ? `<p class="wdx-fine">${E(NPC_3D)}</p>` : ''}
+      ${npc && !m3 ? `<p class="wdx-fine">${E(NPC_3D)}</p>` : ''}
       <p class="wdx-fine" id="wdx-npc-note">${E(NPC_NOTE)}</p></details>`;
 }
 function drawChars(ctx) {
@@ -661,6 +664,9 @@ function drawChars(ctx) {
   const face = w => `<img src="art/${w}-avatar-256.webp" alt="" width="56" height="56" decoding="async">`;
   const whoTile = w => `<li><button type="button" class="wdx-ch-who wdx-is-${w}" data-wdx-chars-who="${w}" aria-pressed="${now === w}">${face(w)}<span class="wdx-ch-txt"><span class="wdx-ch-name" data-no-i18n>${WHO_NAME[w]}</span><span class="wdx-ch-sub">${now === w ? 'Dressing now' : w === 'jason' ? 'Dress Jason' : 'Dress Lucia'}</span></span>${now === w ? icon('check') : ''}</button></li>`;
   const mono = name => `<span class="wdx-ch-av" aria-hidden="true" data-no-i18n>${E(String(name || '?').trim().charAt(0).toUpperCase())}</span>`;
+  // 1.61.0 (npcfaces): the look's face picture (the host's 'face', ui/npcfaces.js), bigger on hover, focus or tap;
+  // none (no picture for it, or no list): the initial, as before
+  const NF = globalThis.SGNpcFaces, npcFace = p => (NF && p.face ? NF.html({name: p.name, url: p.face, fallback: mono(p.name), label: ctx.t('Face preview')}) : mono(p.name));
   const section = w => {
     const c = R?.who?.[w];
     if (!c) return '';
@@ -676,8 +682,10 @@ function drawChars(ctx) {
         : `<span class="wdx-ch-sub wdx-ch-gen">${icon('sign-caution')}<span>Not tested yet</span></span>`;
       const people = (p.kind === 'people' || p.faceOnly ? `<span class="wdx-ch-sub">${w === 'jason' ? 'Face and hair only: Jason’s own body stays.' : 'Face and hair only: Lucia’s own body stays.'}</span>` : '')
         // 1.60.0 (npcskin): the host's 'skinUnsure' (charlooks.skin_unsure); Keep the own skin is in NPC swap
-        + (p.skinUnsure ? '<span class="wdx-ch-sub wdx-ch-skin">Skin may not match this character in game (not confirmed on a PS5).</span>' : '');
-      return `<li class="wdx-ch-card${picked ? ' wdx-is-on' : ''}">${mono(p.name)}<span class="wdx-ch-txt"><span class="wdx-ch-name" id="${id}" data-no-i18n>${E(p.name)}</span><span class="wdx-ch-sub">${Number(p.pieces) | 0} look pieces from the game’s data</span>${p.confirmed ? `<span class="wdx-ch-ok">${icon('check')}<span>Matches a save confirmed working on PS5 and Xbox.</span></span>` : ''}${people}${gen}</span>
+        + (p.skinUnsure ? '<span class="wdx-ch-sub wdx-ch-skin">Skin may not match this character in game (not confirmed on a PS5).</span>' : '')
+        // 1.61.0 (bones): the host's 'note', how the look's tattoos come with it (charlooks.LOOK_NOTES)
+        + (p.note ? `<span class="wdx-ch-sub wdx-ch-note">${E(p.note)}</span>` : '');
+      return `<li class="wdx-ch-card${picked ? ' wdx-is-on' : ''}">${npcFace(p)}<span class="wdx-ch-txt"><span class="wdx-ch-name" id="${id}" data-no-i18n>${E(p.name)}</span><span class="wdx-ch-sub">${Number(p.pieces) | 0} look pieces from the game’s data</span>${p.confirmed ? `<span class="wdx-ch-ok">${icon('check')}<span>Matches a save confirmed working on PS5 and Xbox.</span></span>` : ''}${people}${gen}</span>
         ${picked ? `<span class="wdx-ch-state">${icon('check')}<span>Picked</span></span><button type="button" class="btn small quiet" data-wdx-chars-unpick="${w}" aria-describedby="${id}">Remove pick</button>`
           : `<button type="button" class="btn small" data-wdx-chars-use="${w}" data-wdx-chars-id="${E(p.id)}" aria-describedby="${id}"${exp ? '' : ' disabled'}>Use this look</button>`}</li>`;
     };
@@ -698,8 +706,10 @@ function drawChars(ctx) {
       return sep + tile(p, all.indexOf(p));
     }).join('');
     const more = found.length > page.length ? `<button type="button" class="btn small quiet wdx-ch-next" data-wdx-chars-more="${w}">Show more (${found.length - page.length} left)</button>` : '';
+    // a note over a list with any face picture: how to see one bigger (npcfaces)
+    const peek = NF && page.some(p => p.face) ? `<p class="wdx-fine wdx-ch-peek"><b>Preview</b> <span>${FACE_NOTE}</span></p>` : '';
     const list = !all.length ? '<p class="wdx-fine">No character looks for this body yet.</p>'
-      : page.length ? `<ul class="wdx-ch-grid">${rows}</ul>${more}` : '<p class="wdx-fine">No character matches that search.</p>';
+      : page.length ? `${peek}<ul class="wdx-ch-grid">${rows}</ul>${more}` : '<p class="wdx-fine">No character matches that search.</p>';
     return `<section class="wdx-ch-sec" aria-labelledby="wdx-ch-h-${w}">${h}${nowLine}${list}${tips}</section>`;
   };
   const warn = `<div class="wdx-ch-warn" role="note">${icon('sign-caution')}<p><strong>Experimental, not tested on a PS5.</strong> <span>The game may not show the new look, or may show it broken (no face, or the wrong skin). Keep a backup of your save.</span></p></div>`;
@@ -733,12 +743,14 @@ function drawChars(ctx) {
     : /^wdx-ch-(lucia|jason)-\d+$/.test(was) ? dlg.querySelector(`[aria-describedby="${was}"]`) : null;
   (back && !back.disabled ? back : dlg.querySelector('h2'))?.focus();
 }
-// the sheet's search (1.58.0, npcall): every word in the name (accents ignored), or in the model name
+const FACE_NOTE = 'Point at a face, tap it or move to it with Tab to see it bigger.';   // 1.61.0 (npcfaces), as NPC swap's
+// the sheet's search (1.58.0, npcall): every word in the name (accents ignored), or in the model name, or (1.61.0) in
+// the host's 'aka' (Freddie Gibbs)
 const CHARS_PAGE = 24;
 const fold = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function charsFind(list, q) {
   const words = fold(q).split(/\s+/).filter(Boolean);
-  return words.length ? list.filter(p => words.every(x => fold(`${p.name} ${p.model || ''}`).includes(x))) : list;
+  return words.length ? list.filter(p => words.every(x => fold(`${p.name} ${p.aka || ''} ${p.model || ''}`).includes(x))) : list;
 }
 let charsTimer = 0;
 function charsSearch(ctx, el) {

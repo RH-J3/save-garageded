@@ -9,7 +9,7 @@
   const H = () => window.SGExtrasHost;
   const nf = new Intl.NumberFormat('en-US');
   const R = {sub: 'looks', file: null, data: {}, gsOk: false, gw: 'lucia', gsrc: '', cdOk: false, cdTimed: false, vault: null, vPick: [], recap: null, scout: null, scoutMsg: '', clock: null, clockMsg: '', recipe: '', recipeMsg: '', deep: null, deepMsg: ''};
-  const SUBS = [['looks', 'Forced looks', 'hanger'], ['encounters', 'Encounters and waits', 'refresh'], ['check', 'Check my save', 'check-circle'], ['vault', 'Compare, Vault and Scout', 'data'], ['armor', 'Bulletproof cars', 'lock'], ['tint', 'Pickup tail lights', 'car'], ['clock', 'Clock lab', 'time'], ['tough', 'Tough lab', 'health']];
+  const SUBS = [['looks', 'Forced looks', 'hanger'], ['encounters', 'Encounters and waits', 'refresh'], ['check', 'Check my save', 'check-circle'], ['vault', 'Compare, Vault and Scout', 'data'], ['tint', 'Pickup tail lights', 'car'], ['clock', 'Clock lab', 'time'], ['tough', 'Tough lab', 'health']];
   const UNDO = 'extras-gameslots-undo-v1', LOG = 'extras-sent-v1';
   const NIGHT = /pyjama|pajama|sleep|night|robe|slipper|lounge|bunny/i;
   const MONEY = {bank: 'Bank (BuckMe)', savings: 'Family Savings', stash: 'Bed stash', cash: 'Cash'};

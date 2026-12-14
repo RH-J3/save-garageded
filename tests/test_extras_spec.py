@@ -6,7 +6,17 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import synth  # noqa: E402,F401  (adds engine/ to sys.path)
-from test_bulletproof_160 import add, apply, base_save  # noqa: E402
+from test_garage_trunks_add_157 import base_save  # noqa: E402
+import featurelib as fl  # noqa: E402
+import garage  # noqa: E402
+
+
+def add(model, **kw):
+    return dict(model=fl.hexid(garage.J(model)), spot='72254fb4:0', record='donor', **kw)
+
+
+def apply(data, **choice):
+    return garage.apply(data, dict(experimental=True, **choice))
 import featurelib as fl  # noqa: E402
 import garage  # noqa: E402
 import savedit  # noqa: E402
