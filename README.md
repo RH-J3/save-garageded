@@ -18,7 +18,10 @@ Everything in Save Garage, plus an **Extras** section in the editor:
 
 | Extra | What it does | Tested |
 | --- | --- | --- |
-| Bulletproof cars | Puts the game's own bulletproof-window part (0xB8F23806) and run-flat tyre part (0x814A5969) on a car parked in a garage, using Save Garage's part swap. The body isn't armoured. | Xbox and PS5 (other models, Save Garage issue #370) |
+| Bulletproof cars | Garage > Customize and the Car Editor Studio: bulletproof windows, run-flat tires and a bulletproof body, using the game's own parts. Only adds armour, never takes a part off. | Xbox, on 16 cars of every type |
+| Pickup tail lights | Puts one of the game's 14 tail light tints on a pickup (Caracara 4x4, Bison, Yosemite and others). | Xbox, several colours |
+| Compare two saves | Shows every value that differs between two of your saves. | Read only |
+| Clock lab, Tough lab | Research tools for time of day and health/armour values. | Experimental, untested |
 | Forced looks | Puts one of your outfits into one of the game's own outfit slots (for example the nightwear it puts on you when you sleep). | Lucia's nightwear on Xbox; other slots untested |
 | Encounters and waits | Re-arms finished street encounters and ends gang or robbery spot waits. | Untested |
 | Xbox safety scan | Finds things known to freeze or be lost on a console (stuck bank money, levels past the cap) and offers fixes. | Read only |

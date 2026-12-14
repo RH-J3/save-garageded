@@ -403,7 +403,7 @@
         return `<li><div><b>${esc(x.name)}</b>${on ? ' <span class="rx-tag rx-ok">Added, not saved yet</span>' : ''}<p class="detail">${esc(dis ? (x.id === 'W' ? 'The vest is already on, or not in your wardrobe.' : 'Buy the Body Armor vest in the game first.') : x.why)}</p></div>
         <button type="button" class="btn small${on ? '' : ' primary'}" data-ra="${on ? 'tg-off' : 'tg-on'}" data-k="${x.id}" ${dis ? 'disabled' : ''}>${on ? `${ic('check')}Added (undo)` : 'Add'}</button></li>`; }).join('')}</ul>`).join('')}
       <h4>Adrenaline check (no edit)</h4>
-      <p class="detail">Adrenaline cuts all damage, but only for a short time. If the save keeps its timer, we can make it last. In free roam, take Adrenaline, then make a manual save in the next 10 seconds while the screen is yellow. Get your saves and open this tab: look at Running effects, and Copy the report.</p>
+      <p class="detail">Adrenaline cuts all damage, but only for a short time. If the save keeps its timer, it could be made to last. In free roam, take Adrenaline, then make a manual save in the next 10 seconds while the screen is yellow. Get your saves and open this tab: look at Running effects, and Copy the report.</p>
       <ol class="rx-steps"><li>Add one step. Don’t change health or armor on the World tab in the same save. Save edits to this save, then Send to Xbox.</li>
         <li>Load the save. Play 2 minutes: get 1 star and let a cop shoot you. Count the shots it takes to go down, and compare with your normal save.</li>
         <li>Heal fully, make a manual save, get your saves again and open this tab. The numbers here are the real result: did they stay?</li></ol>
@@ -464,7 +464,7 @@
       ${toggle('rx-tn-ok', R.tnOk, 'I have a backup of this save')}
       <label class="detail" for="rx-tn-w">Tint</label> <select id="rx-tn-w">${TINTS.map(([w, n]) => `<option value="${w}" ${R.tw === w ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
       ${list}
-      <ol class="rx-steps"><li>Pick a bright tint (Cyan is easiest to see) and a pickup.</li><li>Press Save edits to this save and send it as usual.</li><li>Load the save, take the pickup out and look at the tail lights with the lights on, at night.</li><li>Make a manual save, get your saves again and open this card. If “tail lights now” lost the tint, the game took it off.</li><li>Tell us what you see: tinted, no change, or the car won’t load.</li></ol>`);
+      <ol class="rx-steps"><li>Pick a bright tint (Cyan is easiest to see) and a pickup.</li><li>Press Save edits to this save and send it as usual.</li><li>Load the save, take the pickup out and look at the tail lights with the lights on, at night.</li><li>Make a manual save, get your saves again and open this card. If “tail lights now” lost the tint, the game took it off.</li><li>Check the result: tinted, no change, or the car won’t load.</li></ol>`);
   }
   function panel(s) {
     if (R.file !== s.file) { R.file = s.file; R.data = {}; R.gsOk = false; R.cdOk = false; R.recap = null; R.scout = null; R.clock = null; R.clockMsg = ''; R.recipeMsg = ''; R.deep = null; R.deepMsg = ''; R.vPick = []; R.arOk = false; R.tMsg = ''; R.tnOk = false; }
