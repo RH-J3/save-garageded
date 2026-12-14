@@ -41,7 +41,7 @@ official Save Garage option, and a wrong part can stop a car from loading. Edit 
 
 ## Download
 
-The [Releases page](https://github.com/RH-J3/save-garageded/releases/tag/vice-versa-latest) has the same packages Save Garage ships, for PS5 and Xbox alike:
+The [Releases page](https://github.com/RH-J3/vice-versa-p/releases/tag/vice-versa-latest) has the same packages Save Garage ships, for PS5 and Xbox alike:
 - Windows 10/11, easiest: `ViceVersa-<version>-windows-app.zip`. Unzip it, open the ViceVersa folder and double-click `ViceVersa.exe`. No Python needed.
 - Windows 10/11: `ViceVersa-<version>-windows-x64.zip`. Unzip it and double-click `Start Vice Versa.bat`. No Python needed.
 - macOS: `ViceVersa-<version>-macos.zip`. Unzip it and double-click `Start Vice Versa.command`.
