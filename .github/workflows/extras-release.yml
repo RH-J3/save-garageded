@@ -35,7 +35,7 @@ jobs:
         run: |
           V=$(python3 -c "import re; print(re.search(r\"VERSION = '([^']+)'\", open('engine/app.py').read()).group(1))")
           gh release delete vice-versa-latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create vice-versa-latest build_out/release/* --prerelease --target "$GITHUB_SHA" \
+          gh release create vice-versa-latest build_out/release/* --latest --target "$GITHUB_SHA" \
             --title "Vice Versa (based on Save Garage $V)" \
             --notes "Unofficial, modified version of Save Garage by NotHGM (https://github.com/NotHGM/save-garage). PS5 and Xbox, as in Save Garage. Windows (easiest): download ViceVersa-<version>-windows-app.zip, unzip, open the ViceVersa folder, double-click ViceVersa.exe. Or the windows-x64 zip: unzip, double-click Start Vice Versa.bat. macOS: unzip, double-click Start Vice Versa.command. Linux: untar, run ./SaveGarage --open. Built from $GITHUB_SHA."
   windows-exe:
