@@ -40,6 +40,11 @@ The whole app state, polled about once a second by the UI.
   "readyToUpload": false,                             // edits are saved and waiting to be sent
   "selectionId": "5f2c0e9a71b84d3c6a0e1f27",          // what is open: see Saves on this computer (absent before anything is)
   "localEdit": false,                                 // a decrypted file is open on its own (absent until one has been)
+  "localFrom": {"host": "C0151B94DE35", "session": "20261125-074227"} | null,
+                                                      // 1.62.0: with localEdit, the download on this computer the file is a
+                                                      // save of (opened from it, or a file edited here that was), session as
+                                                      // POST /api/open-history takes it. Send to PS5 opens it and puts the
+                                                      // file back in its save, with no new download (GitHub #444)
   "draftSession": "a41e09c2d5b7f3e8016c4d9b",         // the open download, the same across restarts (with hasSession)
   "snapshot": {"date": "20261125-074227", "sent": false, "older": false},   // the open download (not with localEdit)
   "keptSend": {"id": "20261125-074227", "date": "20261125-074227", "edited": true, "sent": false} | null,
@@ -74,7 +79,7 @@ The whole app state, polled about once a second by the UI.
   "skipped": [{"file": "sdimg_SAVEDATASARC0003", "subtitle": "Mission name", "why": "damaged", "savedAt": "2026-11-23T16:50:01Z" | null}],   // story saves left out: "damaged", "decrypt", "layout" or "empty" (1.53.0)
   "users": [{"id": "1447854d", "name": "Name"}],   // the users of the PS5 the session came from (its transfer data)
   "fileCount": 11,                                    // saves of the downloaded account, all of which go back to the PS5
-  "version": "1.61.0",
+  "version": "1.62.0",
   "canQuit": false,                                   // true in the desktop builds
   "update": {"auto": true, "mode": "install", "why": null, "flavour": "windows", "status": "ready", "current": "1.30.0",
              "latest": "1.30.1", "error": null, "progress": null, "total": null, "checked": 1795651200, "installed": null,
@@ -2085,7 +2090,7 @@ game delivered when asked; nothing else here is confirmed on a PS5 yet.
     {"model": "36f2d2cf", "police": true, "variant": "28a11052"},  // the '19 Buffalo slicktop, the game's configuration 7
     {"model": "c1e908d2", "record": "donor", "mods": {"spoiler": "0ec11c84", "rims": "f94bc986"}}  // a Banshee with mods (experimental)
   ],
-  "properties": {"give": ["3ce76600", "1d285cdb"], "ledger": true},  // or "remove": [...] (experimental, below)
+  "properties": {"give": ["3ce76600", "846ae545"], "ledger": true},  // or "remove": [...] (experimental, below)
   "plates": [{"key": "958e300a", "from": "EN4  76T", "to": "JAS ON2"}],  // a parked car's plate, by its record id: JAS  ON2
   "upgrades": [{"key": "958e300a", "add": ["turbo", "transmission", "nitrous"]}],  // experimental parked-car upgrades
   "mods": [{"key": "958e300a", "set": {"bumper_f": "1d7ea12e", "livery": null}}],  // experimental: visible mods and liveries
@@ -2159,7 +2164,7 @@ false`. The same import into the spot it took changes nothing.
 
 **Standout vehicles** (pull request #92 by DKSus17, 1.51.0). An `add` with `"standout": "<preset hash>"` picks the
 generated recipe for that model and preset (`engine/standoutdata.py`, 54 of them). It requires `"experimental": true`
-and a specific indoor spot in a standard garage the save already owns, such as `"1d285cdb:0"` (`bad_spot` otherwise).
+and a specific indoor spot in a standard garage the save already owns, such as `"846ae545:0"` (`bad_spot` otherwise).
 It always builds a record from the recipe's parts, so it cannot be combined with `"record": "none"`, `edition`,
 `police`, `variant` or a custom trunk (`bad_request`). Like every car Save Garage adds, it goes in without a tracker
 word or tracker row. The same model, saved preset, spec and ordered parts already in the spot make the add a no-op.
@@ -2181,7 +2186,9 @@ without it is refused `model_not_garageable`, as before), always takes the aircr
 none; `"record": "none"` is `bad_request`), and `bad_slot_model` refuses a `slotModel` that isn't a road car, or one on an add that isn't callable
 or is an edition car, police look or standout. Unlike a plain add without a spot, it isn't skipped when the save has the
 model already; the same add into the same spot changes nothing. `read()` shows the car as `modded`, with `slotModel` the
-road car's label; its log line has `slotModel` (8 hex) and `experimental: true`.
+road car's label; its log line has `slotModel` (8 hex) and `experimental: true`. Since 1.62.0 such a vehicle also reads
+`callOnly: true`: its parts, plate and upgrades can't be changed (`modWhy`, `plateWhy` and `upgradeWhy` read `layout`, as
+those editors check the record against the road car's model).
 
 Since 1.53.1 the same works for every plain vehicle the garage refuses as not garageable, not only aircraft: the tester
 reported it working with all the helicopters, military vehicles and tanks. `callable` in `catalogue` is true for an
@@ -2359,7 +2366,11 @@ keeps it. `"ledger": false` leaves the entry out, as the game does for the garag
 the stockyard are the ones the story gives in playthrough A), `edition` 3 (GTA+ `a5e222d4`, Ultimate Edition
 `3a65e599`, Vintage Vice City `6b73f22b`), and, only with `"experimental": true` (`experimental_only` otherwise):
 `safehouse` 5 (the story safehouses, which the story never lets coexist), `story` 1 (`398a64a7`, no garage), `impound` 11
-(every save has them) and `unavailable` 2 (garages no save shows on sale). Properties the save owns are skipped.
+(every save has them) and `unavailable` 2 (garages no save shows on sale). Also only with `"experimental": true`
+since 1.62.0: `1d285cdb` ("Ocean Beach garage", `property_ocean_beach_garage`), which `read()` marks `inGame: false`
+(its spots `notInGame: true`): no game-written save holds it, the game shows no garage for it (Ocean Beach's garages
+are Thompson Court `72254fb4`, Shore Court `82398b06` and Atlantic Court `25797657`) and players report cars added
+there don't appear; a car without a spot of its own never goes there. Properties the save owns are skipped.
 
 **Mods and liveries (1.51.0, experimental, not tested on a PS5 yet).** `mods` changes the visible parts of a car parked
 in a garage spot, by its record id: `[{"key": "<record id>", "set": {"<slot>": "<part hex>" | null}}]`, the slot named
@@ -2817,23 +2828,40 @@ goes back to its own slot is the game's bytes as they were; an edited or moved o
 game lists), then:
 
 1. VODKA's game must not be running (`vodka_running`, also when that can't be told).
-2. The version it replaces is copied into the data folder's `vodka/backups/<time>-<slot>-v<N>/` (the newest 60 are kept)
+2. The folder `v<N>.new/` is made first, so a folder this computer won't let Save Garage write in is refused before
+   anything else is done (see the `vodka_write_*` codes below). Then the version it replaces is copied into the data folder's `vodka/backups/<time>-<slot>-v<N>/` (the newest 60 are kept)
    and checked byte for byte, with `info.json` saying where it came from.
 3. A new version `v<highest + 1>` is written as VODKA writes one: `v<N>.new/` with every blob (the slot's other blobs and
    display name as they were), `blobs` and `manifest`, each flushed, then one rename to `v<N>`. A number whose `v<N>` or
    `v<N>.new` exists is never used. The old version stays (VODKA removes it at its next start); nothing of the player's
-   is deleted or changed in place. A write that fails removes only its own `.new` folder.
-4. The slot is read back the way VODKA reads it and must give the same container; if it doesn't, the new version is
-   taken out again (`xbox_verify_failed`).
+   is deleted or changed in place. A write that fails removes only its own `.new` folder (and the slot's folder when it
+   was made for this save).
+4. The slot is read back the way VODKA reads it and the list shows it: the newest complete version, every file as
+   written, the same container, a story save of this slot. If it isn't, the new version is taken out again
+   (`xbox_verify_failed`), or made incomplete by removing its `manifest` (VODKA and Save Garage skip such a version);
+   `vodka_not_removed` when neither could be done.
 
 Answers `{"slot", "version", "previous", "provider", "folder", "backup", "title", "time", "new", "root", "source",
-"unchanged", "dated", "experimental": true, "tested": false}`.
+"unchanged", "dated", "verified": true, "experimental": true, "tested": false}`. A write is never answered 200 unless step
+4 passed.
+
+1.62.0 (vodkawrite-162): a write this computer refuses in VODKA's folder is one of `vodka_write_denied` (Windows refused
+it, `[WinError 5]`: a folder only an administrator may write, such as one under Program Files, or Controlled Folder
+Access), `vodka_write_denied_linux`, `vodka_write_readonly` (a file marked read-only, a folder of this user it may not
+write, or a read-only drive), `vodka_write_locked` (`[WinError 32]` or `33`: another program has a file open),
+`vodka_disk_full` or `vodka_write_failed`, with `"vodka": {"path": the slot's folder, "programFiles"?: true, "left"?: a
+v<N>.new folder that couldn't be removed}`. VODKA's own files are always as they were.
+
+`POST /api/vodka/open` on a save that doesn't read (its manifest, blobs, header or container) answers 409
+`vodka_unreadable` with `"vodka": {"why": the code of what is wrong, "folder": its newest version folder, "backup"?: the
+version folder of the newest copy Save Garage kept of that slot, "path"}`.
 
 HTTP 409 `{"error", "detail"}`: `vodka_not_a_folder`, `vodka_no_folder` (a root that isn't one of the status's folders),
 `vodka_running`, `vodka_no_saves_yet`, `vodka_no_save` (no such slot or folder), `vodka_damaged` (the slot has versions
 and none reads, or isn't a plain folder; VODKA refuses to write there too), `vodka_legacy` (the slot is still in the
 older layout: start VODKA once), `vodka_backup_failed`, `vodka_too_big`, `platform_bad_slot`, `platform_slot_mismatch`,
-`platform_bad_manifest`, `xbox_keys_missing`, `xbox_verify_failed`, `selection_changed`, `no_slot`, `busy`.
+`platform_bad_manifest`, `xbox_keys_missing`, `xbox_verify_failed`, `selection_changed`, `no_slot`, `busy`, and the
+1.62.0 codes above (`vodka_write_*`, `vodka_disk_full`, `vodka_not_removed`, `vodka_unreadable`).
 
 ## Encrypted PS5 saves (experimental: jailbroken PS5, or no Data Transfer)
 

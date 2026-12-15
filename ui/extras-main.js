@@ -377,8 +377,56 @@
       {id: 'B3', name: 'B3: bar 1,000, the game’s way', why: 'Only if B2 stayed.', e: {bar: BOTH(1000)}},
       {id: 'B4', name: 'B4: health 200, max 200', why: 'The character you saved as. Bar left alone.', e: {health: 200, maxHealth: 200}},
       {id: 'B5', name: 'B5: health 1,000, max 1,000', why: 'Only if B4 stayed.', e: {health: 1000, maxHealth: 1000}},
-      {id: 'B6', name: 'B6: health 100,000, max 100,000', why: 'Only if B5 stayed.', e: {health: 100000, maxHealth: 100000}}]}];
+      {id: 'B6', name: 'B6: health 100,000, max 100,000', why: 'Only if B5 stayed.', e: {health: 100000, maxHealth: 100000}}]},
+    {g: 'Health combo: bar and health together (idea: full health = bar x 2, max left at 100)', list: [
+      {id: 'C1', name: 'C1: bar 125 + health 250', why: 'The game itself writes health up to 250 with max 100. If full health is the bar times two, this makes 250 the normal full bar. Stats rows stay at 100.', e: {bar: BOTH(125), health: 250}},
+      {id: 'C2', name: 'C2: bar 250 + health 500', why: 'Only if C1 stayed.', e: {bar: BOTH(250), health: 500}},
+      {id: 'C3', name: 'C3: bar 500 + health 1,000', why: 'Only if C2 stayed.', e: {bar: BOTH(500), health: 1000}},
+      {id: 'C4', name: 'C4: bar 1,000 + health 2,000', why: 'Only if C3 stayed.', e: {bar: BOTH(1000), health: 2000}}]},
+    {g: 'Health component: a switch in the save next to your health. I recovered its real name: bHasHealthComponent. It is on in every save. Never tested. Spare save only, it could fail to load', list: [
+      {id: 'Z1', name: 'Z1: health component off', why: 'If the game obeys it, your character has no health to lose. It could also do nothing, or the game could refuse the save.', e: {healthComponent: false}},
+      {id: 'Z3', name: 'Z3: health component off + health 173', why: 'Tells us what the switch does. If you load in at 173 the game still reads health; if you load in full, the switch made it skip the saved health.', e: {healthComponent: false, health: 173}},
+      {id: 'Z2', name: 'Z2: health component off + health 250', why: 'Same switch with buffed health, in case the game reads health first.', e: {healthComponent: false, health: 250}}]},
+    {g: 'Hidden numbers: the game has stats named DamageTaken, WellFed and HealthReserves, and three saved numbers nobody has named (1, 2 and 0 in your save). Guesses, spare save only', list: [
+      {id: 'X1', name: 'X1: the hidden 2 set to 6', why: 'Full health is the bar times 2, and this number is 2 for both characters. If it is that multiplier, health would be 3 times bigger.', e: {attrs: BOTH({34: 6})}},
+      {id: 'X2', name: 'X2: the hidden 2 set to 50', why: 'Only if X1 gave more health.', e: {attrs: BOTH({34: 50})}},
+      {id: 'Y1', name: 'Y1: the hidden 2 set to 1', why: 'The same idea backwards. If your health is cut in half, that number is the multiplier, even if the game limits how high it can go.', e: {attrs: BOTH({34: 1})}},
+      {id: 'Y2', name: 'Y2: the hidden 0 set to 1, nothing else', why: 'The well fed mark on its own, to tell it apart from the heal limit.', e: {attrs: BOTH({36: 1})}},
+      {id: 'X3', name: 'X3: the hidden 1 set to 0', why: 'If it is the damage you take (1 = normal), 0 could mean none. Long shot: a PS5 tester changed this slot and the game wrote it back.', e: {attrs: BOTH({28: 0})}},
+      {id: 'X4', name: 'X4: the hidden 0 set to 1, heal limit 100', why: 'If the 0 is the well fed mark, this may bring back the food buff: health refills all the way, not just to the white line.', e: {attrs: BOTH({36: 1, 24: 100})}},
+      {id: 'X5', name: 'X5: X4 plus health 250', why: 'The whole buffed state as I think the game saves it.', e: {attrs: BOTH({36: 1, 24: 100}), health: 250}}]},
+    {g: 'Buffed health: the game itself saves health above the bar (food with an orange heart does it). Max health and the bar stay as they are. Not proven', list: [
+      {id: 'H0', name: 'H0: health 173', why: 'An odd number on purpose. If you load in at full health, the game rebuilds health on load and no health edit can work.', e: {health: 173}},
+      {id: 'H4', name: 'H4: health 240', why: 'The exact number the game itself saved after an apple (full 190 + 50). 250 was cut back to normal, maybe because it is over this limit. Is the bar longer after loading?', e: {health: 240}},
+      {id: 'H5', name: 'H5: health 230', why: 'Just under the food buff limit, in case 240 itself is refused.', e: {health: 230}},
+      {id: 'H1', name: 'H1: health 250', why: 'The most the game has written in a real save. Look at the health bar right after loading: is it longer or a different color?', e: {health: 250}},
+      {id: 'H2', name: 'H2: health 1,000', why: 'Only matters if H1 showed extra health.', e: {health: 1000}},
+      {id: 'H3', name: 'H3: health 100,000', why: 'If the game does not cut it, you would be very hard to kill until you die or reload.', e: {health: 100000}}]},
+    {g: 'Edge numbers: values the game never writes, to see how it handles them. May kill you on load or fail to load. Spare saves only. Not proven', list: [
+      {id: 'N1', name: 'N1: health 0', why: 'Do you load in dead, at full health, or alive with an empty bar? If alive, see if damage still kills you.', e: {health: 0}},
+      {id: 'N2', name: 'N2: health -1', why: 'Below zero. Some games only check for exactly zero.', e: {health: -1}},
+      {id: 'N3', name: 'N3: health -100,000', why: 'Far below zero, in case the game wraps the number around.', e: {health: -100000}},
+      {id: 'N4', name: 'N4: health too big to hold', why: 'A number bigger than the game can store, which can turn into endless health in some games. 250 was cut to full, this may be too.', e: {health: 1e39}},
+      {id: 'N5', name: 'N5: max health 0', why: 'The other health number, never changed until now. Health itself is left alone.', e: {maxHealth: 0}}]},
+    {g: 'Player switches: a number in the save called PlayerFlags that is always 0. In older games of this series it held switches like never tired, fast reload and fireproof. Not proven here. Spare saves only', list: [
+      {id: 'P1', name: 'P1: player switches 1 to 3 on', why: 'The three switches older games kept there. Check: can you sprint without tiring, and does fire hurt you?', e: {simple: {PlayerFlags: 7}}},
+      {id: 'P2', name: 'P2: first 8 switches on', why: 'Wider net. Look for anything different: stamina, reload speed, fire, damage.', e: {simple: {PlayerFlags: 255}}},
+      {id: 'P3', name: 'P3: every switch on', why: 'All 31 at once. If anything at all changes, we then find which one. Most likely to misbehave.', e: {simple: {PlayerFlags: 2147483647}}},
+      {id: 'P4', name: 'P4: the unnamed number set to 1', why: 'A second number next to it that is always 0 and has no known name.', e: {simple: {unknown_ab38329c: 1}}}]},
+    {g: 'Armor stacking: the save keeps 6 armor slots and the game uses 1. Each stays at or under the normal 150. Put the vest on in the game before you make the save. Not proven', list: [
+      {id: 'S1', name: 'S1: all 6 armor slots at 150', why: 'The game cut one vest from 300 to 150. This keeps every slot at 150, six of them. Count the hits you take before health drops.', e: {allParts: BOTH(150)}},
+      {id: 'S2', name: 'S2: all 6 armor slots at 100', why: 'Same idea, under the limit.', e: {allParts: BOTH(100)}},
+      {id: 'S3', name: 'S3: normal vest, unknown switch on', why: 'Each armor slot has a switch that is always off in real saves. Nobody knows what it does. Spare save only.', e: {partFlag: BOTH([1])}},
+      {id: 'S4', name: 'S4: all 6 at 150, all switches on', why: 'S1 and S3 together. Spare save only.', e: {allParts: BOTH(150), partFlag: BOTH([0, 1, 2, 3, 4, 5])}}]},
+    {g: 'Regeneration: slot 24, which another project names health regeneration (Save Garage calls it the Special meter). Not proven', list: [
+      {id: 'R1', name: 'R1: heal limit 100', why: 'Normal is 50: health refills on its own only to the white line. 100 is what the game writes while a food buff is on. On Xbox the game set it back to 50. Same edit as World > Special meter > Fill.', e: {attrs: BOTH({24: 100})}},
+      {id: 'R2', name: 'R2: regeneration 0', why: 'The proof test. If health stops coming back at all, this number really is regeneration.', e: {attrs: BOTH({24: 0})}},
+      {id: 'R3', name: 'R3: regeneration 250', why: 'Only if R1 or R2 changed something. Tests faster healing.', e: {attrs: BOTH({24: 250})}},
+      {id: 'R4', name: 'R4: regeneration 1,000', why: 'Only if R3 stayed.', e: {attrs: BOTH({24: 1000})}},
+      {id: 'R5', name: 'R5: hunger, tiredness, overfed, sickness at 0', why: 'Slots 9, 10, 15, 16, if those names are right. Normal is 50, 50, 50, 0, so 0 may not be better. A guess.', e: {attrs: BOTH({9: 0, 10: 0, 15: 0, 16: 0})}},
+      {id: 'R6', name: 'R6: R1 and R5 together', why: 'Compare with R5 alone.', e: {attrs: BOTH({9: 0, 10: 0, 15: 0, 16: 0, 24: 100})}}]}];
   const TOUGH_ALL = TOUGH.flatMap(x => x.list);
+  const PACK_ORDER = ['H4', 'H5', 'P1', 'P3', 'N1', 'N2', 'N4', 'P2', 'P4', 'N3', 'N5', 'S1', 'X1', 'Z2', 'Y2'];   // the first five with the control answer the health component question    // with the control: 14, the most a pack holds
   const tDraft = () => (draft().extras || {}).tough;
   function toughHtml() {
     const T = need('tough', '/api/extras/read?what=tough&file=' + f());
@@ -390,18 +438,25 @@
     const rows = [['Health now (the character you saved as)', `${n(T.health)} of max ${n(T.maxHealth)}`],
       ...['lucia', 'jason'].map(w => [`${W(w)}’s health bar`, cap(w) ? `${n(cap(w).value)}${new Set(cap(w).copies).size > 1 ? ` (copies: ${cap(w).copies.join(', ')})` : ''}` : 'not read']),
       ...['lucia', 'jason'].map(w => [`${W(w)}’s armor`, vest(w) ? `vest ${vest(w).max > 0 ? `${n(vest(w).armour)} of ${n(vest(w).max)}` : 'not owned yet'} · ${parts(w).filter(x => x.max > 0).length} of ${parts(w).length || 6} body parts have armor` : 'not read']),
-      ...['lucia', 'jason'].filter(w => (T.wear || {})[w]).map(w => [`${W(w)}’s vest right now`, {worn: 'worn', stored: 'owned, taken off', bare: 'not owned', unknown: 'can’t tell'}[T.wear[w].state] || T.wear[w].state]),
+      ...['lucia', 'jason'].filter(w => (T.wear || {})[w]).map(w => [`${W(w)}’s vest right now`, {worn: 'worn', stored: 'owned, taken off', can_add: 'owned, not on', no_vest: 'not owned', bare: 'not owned', unknown: 'can’t tell'}[T.wear[w].state] || T.wear[w].state]),
       ['Running effects (Adrenaline, food buffs)', eff]];
     const cur = JSON.stringify(Object.fromEntries(Object.entries(d).filter(([k]) => k !== 'experimental' && k !== 'wearVest')));
-    const picked = tDraft() && cur !== '{}' ? TOUGH_ALL.find(x => x.id !== 'W' && JSON.stringify(x.e) === cur) : null;
+    // a step's edit as the Add button writes it: a vest step only names the characters who own a vest
+    const asPut = x => { const e = JSON.parse(JSON.stringify(x.e)); if (e.vest) for (const w of Object.keys(e.vest)) if (!(((T.vest || {})[w] || {}).max > 0)) delete e.vest[w]; return JSON.stringify(e); };
+    const picked = tDraft() && cur !== '{}' ? TOUGH_ALL.find(x => x.id !== 'W' && (JSON.stringify(x.e) === cur || asPut(x) === cur)) : null;
+    const stable = o => JSON.stringify(o, (key, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(q => [q, v[q]])) : v);
+    const kept = stable(tDraft() || null) === stable(((H().slotOf(R.file) || {}).applied || {}).extras?.tough || null);   // already saved on this computer
     const canWear = ['lucia', 'jason'].some(w => ((T.wear || {})[w] || {}).canWear && T.wear[w].state !== 'worn');
     const anyVest = ['lucia', 'jason'].some(w => vest(w) && vest(w).max > 0);
     const body = `${note('danger', '<strong>Use a spare manual save, one step per save.</strong> Nobody has tried these yet. The game may set a value back, or a bad value could stop the save loading. Keep your backup.')}
       <ul class="rx-list" role="list">${rows.map(([a, b]) => `<li><div><b>${esc(a)}</b><p class="detail">${esc(b)}</p></div></li>`).join('')}</ul>
       ${(T.problems || []).length ? note('', esc(T.problems.join('; '))) : ''}
       ${TOUGH.map(grp => `<h4>${esc(grp.g)}</h4><ul class="rx-list" role="list">${grp.list.map(x => { const on = x.id === 'W' ? !!d.wearVest : picked && picked.id === x.id, dis = (x.vest && !anyVest) || (x.id === 'W' && !canWear);
-        return `<li><div><b>${esc(x.name)}</b>${on ? ' <span class="rx-tag rx-ok">Added, not saved yet</span>' : ''}<p class="detail">${esc(dis ? (x.id === 'W' ? 'The vest is already on, or not in your wardrobe.' : 'Buy the Body Armor vest in the game first.') : x.why)}</p></div>
+        return `<li><div><b>${esc(x.name)}</b>${on ? ` <span class="rx-tag rx-ok">${kept ? 'Saved on this computer. Ready to send to Xbox' : 'Added, not saved yet'}</span>` : ''}<p class="detail">${esc(dis ? (x.id === 'W' ? 'The vest is already on, or not in your wardrobe.' : 'Buy the Body Armor vest in the game first.') : x.why)}</p></div>
         <button type="button" class="btn small${on ? '' : ' primary'}" data-ra="${on ? 'tg-off' : 'tg-on'}" data-k="${x.id}" ${dis ? 'disabled' : ''}>${on ? `${ic('check')}Added (undo)` : 'Add'}</button></li>`; }).join('')}</ul>`).join('')}
+      ${window.SGExtrasFast ? `<h4>All the open tests as one pack</h4>` : ''}
+      ${window.SGExtrasFast ? `<p class="detail">Adds a control and then ${PACK_ORDER.join(', ')} to the test pack in Fast tests, each as its own clean test, into as many spare manual saves as you have. Put the vest on in the game before you make the save you test from.</p>` : ''}
+      ${window.SGExtrasFast ? `<div class="row"><button type="button" class="btn primary" data-ra="tg-pack">Build the test pack (${PACK_ORDER.length + 1} tests)</button></div>` : ''}
       <h4>Adrenaline check (no edit)</h4>
       <p class="detail">Adrenaline cuts all damage, but only for a short time. If the save keeps its timer, it could be made to last. In free roam, take Adrenaline, then make a manual save in the next 10 seconds while the screen is yellow. Get your saves and open this tab: look at Running effects, and Copy the report.</p>
       <ol class="rx-steps"><li>Add one step. Don’t change health or armor on the World tab in the same save. Save edits to this save, then Send to Xbox.</li>
@@ -571,13 +626,28 @@
       const x = TOUGH_ALL.find(y => y.id === k); if (!x) return;
       const e = JSON.parse(JSON.stringify(x.e));
       if (e.vest) for (const w of Object.keys(e.vest)) if (!(((T.vest || {})[w] || {}).max > 0)) delete e.vest[w];
-      const keepWear = prev.wearVest || (x.id[0] === 'A' && wear.length ? wear : null);
+      const keepWear = 'AS'.includes(x.id[0]) ? prev.wearVest || (x.id[0] === 'A' && wear.length ? wear : null) : null;   // the vest mark stays with armor steps only
       put({experimental: true, ...e, ...(keepWear ? {wearVest: keepWear} : {})});
       changed('Tough lab step ' + x.id + ' added.'); return; }
+    if (a === 'tg-pack') { if (!window.SGExtrasFast?.addAuto) return;
+      // the open questions as one test pack, most telling first, each on a clean draft (no step carries into the next)
+      const s = H().slotOf(R.file); if (!s) return;
+      let n = 0;
+      for (const id of [null, ...PACK_ORDER]) { const x = TOUGH_ALL.find(y => y.id === id);
+        // only the step itself: nothing pending on other tabs goes into a test, and the control is the save as downloaded
+        if (!window.SGExtrasFast.addAuto(s, x ? x.name.replace(/[^A-Za-z0-9 .,+_()#/-]/g, '').slice(0, 40) : 'Control', x ? {extras: {tough: {experimental: true, ...JSON.parse(JSON.stringify(x.e))}}} : {})) break; n++; }
+      H().toast(n === PACK_ORDER.length + 1 ? `${n} tests added. Open Fast tests to send the pack.` : `${n} of ${PACK_ORDER.length + 1} added: that is all the spare manual saves there are.`, n ? 'info' : 'error'); H().redraw(); return; }
     if (a === 'tg-copy') {
       const t = JSON.stringify({save: (H().slotOf(R.file) || {}).subtitle, at: new Date().toISOString(), ...R.data.tough}, null, 1);
-      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { R.tMsg = 'Copied. Paste it into your test notes.'; H().redraw(); },
-        () => { R.tMsg = 'Couldn’t copy here.'; H().redraw(); });
+      const ok = () => { R.tMsg = 'Copied. Paste it into your test notes.'; H().redraw(); };
+      const old = () => {   // a phone on http has no clipboard API: try the old copy, then hand the report over as a file
+        let done = false; const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+        document.body.appendChild(ta); try { ta.focus(); ta.select(); ta.setSelectionRange(0, t.length); done = document.execCommand('copy'); } catch {} ta.remove();
+        if (done) return ok();
+        try { const u = URL.createObjectURL(new Blob([t], {type: 'text/plain'})); const l = document.createElement('a'); l.href = u; l.download = 'tough-report.txt'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+          R.tMsg = 'Couldn’t copy here, so the report was saved as the file tough-report.txt instead.'; } catch { R.tMsg = 'Couldn’t copy here.'; }
+        H().redraw(); };
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(t).then(ok, old); else old();
       return; }
     if (a === 'scout') { get('/api/extras/read?what=scout&file=' + f()).then(v => { R.scout = v; H().redraw(); }, e2 => { R.scout = {problem: e2.message}; H().redraw(); }); return; }
     if (a === 'scout-copy') {

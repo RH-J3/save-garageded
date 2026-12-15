@@ -54,7 +54,7 @@ elif os.name == 'nt':
     GT_DIR = Path(os.environ.get('APPDATA', '')) / 'garlic-transfer'
 else:
     GT_DIR = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'garlic-transfer'
-VERSION = '1.61.0'
+VERSION = '1.62.0'
 # the 3D models' grant (engine/assetgrant.py, 1.57.0): asked of savegarage.dev's relay when the page first wants them
 ASSET_GRANTS = assetgrant.Grants(version=VERSION)
 # The ports the PS5's Data Transfer is offered when it pairs and when a save is sent back: TCP 1004 (control), TCP 1005
@@ -528,7 +528,10 @@ def crypto_failover(op, phase, error):
     elif phase == 'held':                       # 1.59.4: GarlicSaves' try in a free wait ended without the job
         log("GarlicSaves couldn't take this %s yet (%s), so Save Garage keeps waiting" % (op, garlic_why(error)))
     elif phase == 'busy':                       # 1.59.4: the backup busy again in a free wait
-        log('%s is busy too (%s), trying it again in %d s' % (service, str(error)[:120], garlic.FailoverGarlic.BACKUP_EVERY))
+        # 1.62.0: the gap grows while it stays busy (garlic.FailoverGarlic.BACKUP_CAP); the race notes it on the error
+        again = getattr(error, 'again_in', None)
+        log('%s is busy too (%s), trying it again in %d s' % (service, str(error)[:120], again if isinstance(again, int)
+                                                                and again > 0 else garlic.FailoverGarlic.BACKUP_EVERY))
     elif phase == 'waitover':
         log('Stopped waiting: %s (%s)' % (error, op))
     elif phase == 'done':
@@ -1009,7 +1012,7 @@ SRV = {'s': None}
 
 STATE = {'console': None, 'paired': False, 'pairingStatus': 'unpaired', 'session': None, 'user': None, 'entryId': None, 'title': None, 'fileCount': 0,
          'slots': [], 'skipped': [], 'users': [], 'readyToUpload': False, 'network': None, 'reuseSummary': None,
-         'platform': None, 'encrypted': None, 'titleCopy': None, 'removedSaves': []}
+         'platform': None, 'encrypted': None, 'titleCopy': None, 'removedSaves': [], 'localFrom': None}
 JOB = {'id': 0, 'kind': None, 'status': 'idle', 'stage': None, 'needPower': False, 'progress': None, 'error': None, 'hint': None, 'accounts': None,
        'wait': None, 'log': [], 'backup': [], 'crypto': {}}
 CHOICE = {'event': threading.Event(), 'owner': None, 'title': None}   # the PS5 account and GTA VI copy picked on the download page
@@ -1229,6 +1232,20 @@ def log(msg):
         JOB['log'].append({'t': round(time.time(), 1), 'm': scrub(msg)[:300]})
         del JOB['log'][:-200]
         JOB['activeMono'] = time.monotonic()    # the stale-job check (reap_stale_job): the job last did something
+
+
+def log_lines(msg, limit=300):
+    """(1.62.0, lucianpc) A message longer than one log line (log() keeps 300 characters) as several, split after a
+    sentence or a comma, so none of it is cut off: a look written without its drawing data says why ("because ...") and
+    a long look name ("Shopkeeper Convenience Store Franchise (F) look (Lucia)") took the end of that line."""
+    msg = msg.strip()
+    while len(msg) > limit:
+        cut = max(msg.rfind('. ', 0, limit), msg.rfind(', ', 0, limit))
+        cut = cut + 1 if cut > 0 else limit
+        log(msg[:cut].strip())
+        msg = msg[cut:].strip()
+    if msg:
+        log(msg)
 
 
 def key_line(msg):
@@ -6035,6 +6052,10 @@ def patch_edits(body):
         if not isinstance(body['charLooks'], dict):
             raise ValueError('charLooks must be an object')
         edits['charLooks'] = body['charLooks']
+    if body.get('lookPiercings'):               # 1.62.0 (piercebuy, GitHub #400): every piercing out of the look records
+        if not isinstance(body['lookPiercings'], dict):   # (lookrepair.apply_piercings, experimental)
+            raise ValueError('lookPiercings must be an object')
+        edits['lookPiercings'] = body['lookPiercings']
     if body.get('npcDress'):                    # clothes worn now over an NPC look (npcdress.py, 1.60.0, experimental)
         if not isinstance(body['npcDress'], dict):
             raise ValueError('npcDress must be an object')
@@ -6215,7 +6236,7 @@ def patch_prepare(slot_file, edits):
         if x.get('skippedPicks'):
             log('Skipped: %s' % x['label'])
         if x.get('what') == 'charlooks' and x.get('note'):   # a look written without its render cache (1.58.0, looksfix)
-            log(str(x['note']))
+            log_lines(str(x['note']))
     if not plog:
         raise Fail('no_change')
     if slot['file'] == savedit.AUTOSAVE_FILE and len(data) > savedit.AUTOSAVE_MAX:
@@ -6359,11 +6380,35 @@ def patch_finish(ready):
 
 LOCAL_PREVIOUS = {}
 SAVED_AT = 'saved-at.txt'                       # in a decrypted-edits folder: when the PS5 wrote the save (open_decrypted)
+# sendloop-162 (GitHub #444): in a decrypted-edits folder, the download on this computer the save came from, as
+# "<console>/<date>" or "<console>/<date>/<recovery id>" (the keys of offline_backups and _resolve_offline_recovery)
+FROM_DOWNLOAD = 'from-download.txt'
+FROM_DOWNLOAD_RE = re.compile(r'([0-9a-fA-F]{12})/([0-9]{8}-[0-9]{6}(?:/[0-9a-f]{24})?)')
 SESSION_FIELDS = ('session', 'slots', 'user', 'users', 'title', 'fileCount', 'selectionId',
-                  'entryId', 'readyToUpload', 'skipped', 'reuseSummary', 'platform', 'encrypted', 'titleCopy', 'removedSaves')
+                  'entryId', 'readyToUpload', 'skipped', 'reuseSummary', 'platform', 'encrypted', 'titleCopy', 'removedSaves',
+                  'localFrom')
 
 
-def open_decrypted(filename, data, subtitle='', platform=None, saved_at=None, encrypted=None, in_job=False, note_key=None):
+def local_from(key):
+    """sendloop-162 (GitHub #444): state.localFrom for a file open on its own that is a save of a download kept on this
+    computer: {'host': the PS5 it came from, 'session': what POST /api/open-history takes}, else None. With it the page
+    sends the edited file back in that download (the Data Transfer copy, account and save folders a send-back needs are
+    all kept in it), so a player whose PS5 save is deleted needn't download again, which would find nothing."""
+    m = FROM_DOWNLOAD_RE.fullmatch(key) if isinstance(key, str) else None
+    return {'host': m.group(1).upper(), 'session': m.group(2)} if m else None
+
+
+def read_from_download(folder):
+    """The download a file edited here came from (FROM_DOWNLOAD in its decrypted-edits folder), or None."""
+    try:
+        key = (Path(folder) / FROM_DOWNLOAD).read_text('ascii').strip()
+    except (OSError, UnicodeError):
+        return None
+    return key if local_from(key) else None
+
+
+def open_decrypted(filename, data, subtitle='', platform=None, saved_at=None, encrypted=None, in_job=False, note_key=None,
+                   from_download=None):
     """Open a decrypted save on its own (localEdit). platform, for a save that came from another platform or with its
     container (docs/API.md, "Saves from other platforms"): {'info': what state.platform shows, 'container': the ASAV it
     came in or None, 'base': the profile zip it came from or None}; kept in the session's platform/ folder, so the
@@ -6373,7 +6418,9 @@ def open_decrypted(filename, data, subtitle='', platform=None, saved_at=None, en
     what its export needs (enc_keep lays it out: the image, its whole decrypted folder and info.json); copied into the
     session's encrypted/ folder, and state.encrypted says what it is. in_job: called from the job that decrypted it, which
     is the job running then. note_key: the key of the save's own name and note (slotnotes.py) when the file is a save of
-    a download, or a file edited here opened again, so its note follows it; else the file has a key of its own."""
+    a download, or a file edited here opened again, so its note follows it; else the file has a key of its own.
+    from_download (sendloop-162): the download on this computer the save is from (FROM_DOWNLOAD's key), kept in the
+    folder so opening the edited file again knows it too, and given to the page as state.localFrom."""
     if not re.fullmatch(r'SARC[0-9]{4}|memory\.dat', filename):
         raise Fail('invalid_recovery_file')
     validate_recovery(data)
@@ -6391,6 +6438,12 @@ def open_decrypted(filename, data, subtitle='', platform=None, saved_at=None, en
         folder.mkdir(parents=True)
         (folder / filename).write_bytes(data)
         slotnotes.write_key_file(dest, note_key)
+        came_from = local_from(from_download)
+        if came_from:
+            try:
+                (dest / FROM_DOWNLOAD).write_text(from_download, 'ascii')
+            except OSError:                     # the file is still sent the usual way, with one download first
+                came_from = None
         slot = read_slot(name, folder, standalone=True)
         if subtitle:
             slot['subtitle'] = subtitle
@@ -6408,7 +6461,7 @@ def open_decrypted(filename, data, subtitle='', platform=None, saved_at=None, en
         LOCAL_PREVIOUS.update({key: STATE.get(key) for key in SESSION_FIELDS})
         STATE.update(localEdit=True, session=str(dest), slots=[slot], user=None, users=[], title=None, fileCount=1,
                      selectionId=secrets.token_hex(12), entryId=None, readyToUpload=False, skipped=[], reuseSummary=None,
-                     platform=public, encrypted=enc, titleCopy=None, removedSaves=[])
+                     platform=public, encrypted=enc, titleCopy=None, removedSaves=[], localFrom=came_from)
         CACHE.clear()
 
 
@@ -6892,6 +6945,9 @@ def crypto_kw(key, op, check=None, progress=True, report=None):
         if isinstance(w, dict) and w.get('why') in ('closed', 'limited'):
             # 1.59.4: waiting for GarlicSaves (its free queue closed, or its limit) with the backup service busy too
             entry['wait'] = {'why': w['why'], 'waiting': w['waiting'] if isinstance(w.get('waiting'), int) else None}
+        again = info.get('backupIn')
+        if isinstance(w, dict) and isinstance(again, int) and not isinstance(again, bool) and again >= 0:
+            entry['backupIn'] = again           # 1.62.0: the busy backup is asked again in this many seconds
         if not progress:
             try:
                 report(entry)
@@ -8900,6 +8956,7 @@ def public_state(polling=False):
         s.pop('session', None)
         s['removedSaves'] = removed_public(STATE.get('removedSaves'))     # 1.60.1: taken out of the send-back
         s['hasSession'] = bool(STATE['session'])
+        s['localFrom'] = STATE.get('localFrom') if STATE.get('localEdit') else None     # sendloop-162: local_from
         # 1.60.0 (nostory-160): nothing to send open (no download, or one without edits saved): the download to send
         # instead, for a player who already deleted the PS5's save
         want_kept = not (STATE.get('localEdit') or (STATE['session'] and STATE.get('readyToUpload')))   # kept_send: below
@@ -9673,11 +9730,20 @@ def vodka_open(body):
     rel, slot = body.get('provider'), body.get('slot')
     if not isinstance(rel, str) or not isinstance(slot, str):
         raise Fail('bad_request')
-    asav, h, v = vodka.read_slot(root, rel, slot)
     keys = xbox_keys()
     if keys is None:
         raise Fail('xbox_keys_missing')
-    jsav, _ = xboxsave.decode(asav, keys)
+    try:
+        asav, h, v = vodka.read_slot(root, rel, slot)
+        jsav, _ = xboxsave.decode(asav, keys)
+    except vodka.VodkaError as e:
+        if e.code in ('vodka_no_save', 'vodka_legacy') or not platforms.STORY_RE.fullmatch(slot):
+            raise                               # not there, or not a story slot the page could have listed
+        raise vodka.unreadable(e, root, rel, slot, vodka_dir() / 'backups') from e
+    except (xboxsave.XboxSaveError, OSError) as e:
+        # vodkawrite-162: a save of VODKA's that doesn't read says what is wrong with it, its version folder and the copy
+        # Save Garage kept (vodka_unreadable), never only a code such as bad_slot
+        raise vodka.unreadable(e, root, rel, slot, vodka_dir() / 'backups') from e
     got = {'platform': 'vodka', 'platforms': ['vodka'], 'kind': 'vodka', 'slot': slot, 'name': xboxsave.name_for(slot),
            'title': h.title, 'container': asav}
     public = platform_public(got, {'fileName': v['dir'].parent.name + '/' + v['dir'].name})
@@ -10137,7 +10203,10 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, xbox_status())
             return self._send(404, {'error': 'not_found'})
         except xboxsave.XboxSaveError as e:
-            return self._send(409, {'error': e.code, 'detail': e.detail})
+            body = {'error': e.code, 'detail': e.detail}
+            if getattr(e, 'info', None):        # vodkawrite-162: the VODKA folder refused, the version that doesn't read
+                body['vodka'] = e.info
+            return self._send(409, body)
         except Fail as e:
             return self._send_fail(e)
         except (KeyError, ValueError) as e:
@@ -10528,6 +10597,17 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, charlooks.generated())
             except Exception as e:
                 return self._send(500, {'error': 'internal', 'detail': self._why(e)})
+        if path == '/api/charlooks/hash':             # 1.62.0 (anyhash-162): what a typed custom hash is (charlookshash.check): no save read
+            q = parse_qs(url.query)
+            try:
+                import charlookshash
+                import featurelib as _fl
+                one = lambda k: (q.get(k) or [''])[0][:120]          # noqa: E731
+                return self._send(200, charlookshash.check(one('who'), one('part'), one('hash'), one('slot') or None))
+            except _fl.FeatureError as e:
+                return self._send(200, {'refused': str(e)})
+            except Exception as e:
+                return self._send(500, {'error': 'internal', 'detail': self._why(e)})
         if path == '/api/modded-looks':               # Saved outfits' Tryhard and modded looks (moddedlooks.py): no save read
             try:
                 import moddedlooks
@@ -10889,7 +10969,8 @@ class H(BaseHTTPRequestHandler):
                     data = source.read(MAX_RECOVERY + 1)
                 title = saves[name]['title']
                 open_decrypted(name, data, title, platform_from_backup(session / 'dec' / folder, name, data, title),
-                               saved_at=saves[name]['savedAt'], note_key=download_note_key(session, name))
+                               saved_at=saves[name]['savedAt'], note_key=download_note_key(session, name),
+                               from_download=backup)
                 return self._send(200, public_state())
             if path == '/api/local-reopen':
                 entry = next((e for e in local_edit_files() if e['id'] == body.get('id')), None)
@@ -10902,7 +10983,8 @@ class H(BaseHTTPRequestHandler):
                 enc = DATA / 'decrypted-edits' / entry['id'] / ENC_DIR       # opened from an encrypted image: still exportable
                 open_decrypted(entry['name'], saved.read_bytes(), (kept or {}).get('info', {}).get('title') or enc_title(enc) or '',
                                kept, saved_at=entry['savedAt'], encrypted=enc if entry['encrypted'] else None,
-                               note_key=file_note_key(DATA / 'decrypted-edits' / entry['id'], entry['name']))
+                               note_key=file_note_key(DATA / 'decrypted-edits' / entry['id'], entry['name']),
+                               from_download=read_from_download(DATA / 'decrypted-edits' / entry['id']))
                 return self._send(200, public_state())
             if path == '/api/open-history':
                 name = body.get('session')
