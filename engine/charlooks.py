@@ -457,7 +457,8 @@ WHERE IT WRITES (PlayerAppearance 9653b39d, the character's entry, like storyhai
   other ways back (an earlier download, the Barber, the body sliders).
 
 WHAT IT CHANGES ({'experimental': True, 'lucia': {'preset': id, 'parts': ['face', 'hair', 'body', 'outfit'],
-                  'ownSkin': True (skin_unsure looks only, 1.60.0), 'addPieces': True (a recipe look with
+                  'ownSkin': True (any look that brings another character's skin, own_skin_strips: 1.60.0 for an
+                  unsure look, 1.63.0 for a confirmed look too as an opt-in), 'addPieces': True (a recipe look with
                   RECIPE_PIECES only, 1.62.0)} |
                   {'restore': {'records': {...}, 'size': n, 'worn': {'active', 'last'}}}, 'jason': {...}})
   The kit lists of the records above and, for every look but a story disguise (and to take one off), the worn record
@@ -571,6 +572,15 @@ KEEP_KITS = frozenset({'c4a50ff5', '776b20b8', '72c83830'})  # her upper-body sk
 # two) and the barber's hair colour and beard colour kits he wears (OWN_BARBER: kept unless the look brings its own)
 OWN_KEEP = {'lucia': KEEP_KITS, 'jason': frozenset(k for k, r in C.OWN['jason'].items() if r == 'haircolour')}
 OWN_BARBER = {'lucia': (), 'jason': ('colour', 'beardColour', 'shade')}
+# 1.63.0 (vicki1to1; Discord thread 1581871338828603516, dari.anis and "a lot of us", GitHub #400): the confirmed Vicki
+# look is the full-body Vicki save (SARC0007). That save writes Vicki's own upper-body skin 0e906361 and holds NO
+# c4a50ff5 (Lucia's own upper-body skin); count on SARC0007 is 0, against 3 in the Mandy save. Vicki's upper-body
+# tattoos are drawn on her own skin, so keeping Lucia's c4a50ff5 (as KEEP_KITS does for the Mandy-body looks) left two
+# upper-body skin kits in her records and the game drew Lucia's, hiding Vicki's skin and its tattoos. So the Vicki look
+# alone does NOT keep c4a50ff5: her own skin and its tattoos carry, as the working save holds them. Her strand colours
+# (776b20b8, 72c83830) are still kept, and every other look (Mandy, Sexyy Red, Valentina, the generated looks) is
+# unchanged. {(who, id): kits of the player's own this look does not keep though KEEP_KITS/KEEP_ROLES would}.
+DROP_OWN_KEEP = {('lucia', 'vicki'): frozenset({'c4a50ff5'})}
 OWN_ONE = ('eyecaps', 'teeth')                             # one per look: the look's own one, when it brings one, replaces it
 # 1.62.0 (vickihair-162; module docstring, VICKI'S HAIR COLOUR): a hair whose working-save entry carries the hair
 # data's fixed tint (Tint0, Tint1, Tint2 = 0) is written with 255, as every other working look's hair is, so the hair
@@ -776,12 +786,43 @@ LOOK_NOTES[('jason', 'drequan')] = {
     'note': 'Players report mixed results: some see Dre’Quan, others see only the hair change and Jason’s beard gone, '
             'with Jason’s own face. If Jason’s face is still there, load the same save once more.'}
 # 1.62.0 (vickihair-162; VICKI'S HAIR COLOUR): her hair came out black; the row says what it takes now, that this isn't
-# tested on a console yet, and where to change the colour
+# tested on a console yet, and where to change the colour.
+# 1.63.0 (vickitats-162; Discord dari.anis and others, GitHub #400/#424): players report the Vicki look loads with no
+# tattoos and only a mark on Lucia's right hand. That mark is Mandy's make-up (MAKEUP_DECALS bdee046e/a28df068, the
+# shared Mandy base), already surfaced in the Tattoos list and removed by the own look (mandydecal, #424). Vicki's own
+# tattoo kit 4ddc4266 is written (her body group), and Lucia's own tattoos stay (KEEP_ROLES); her other tattoos are in
+# her body skin. 1.63.0 (vicki1to1) then stopped keeping Lucia's own upper-body skin for the Vicki look (DROP_OWN_KEEP
+# c4a50ff5, dropped_keep), so the look writes Vicki's own upper-body skin and her tattoos come across the way the
+# confirmed working save (SARC0007) holds them, which did change what the Vicki look writes (666_mastema: before this
+# only the lower body showed). The hair guidance (reused verbatim for its translations) stays as the last sentence.
+# 1.63.0 (vickidecal; GitHub #400/#424): the Mandy base also leaves a body decal (BODY_DECALS d7ecebfc), which drew on
+# Lucia as a stray arm mark that could not be taken off. It is now in the Tattoos list and removed by the own look too,
+# so the row names it alongside the hand mark. Still display only; the look writes the same bytes.
 LOOK_NOTES[('lucia', 'vicki')] = {
     'tattoos': frozenset(),
-    'note': 'Vicki’s hair now takes the look’s hair colour, Light Blonde, instead of coming out black (not tested on a '
-            'console yet). To change it, pick a hair colour at the Barber after writing the look.'}
-LOOK_TATTOOS = frozenset(k for d in LOOK_NOTES.values() for k in d['tattoos'])
+    'note': 'Vicki now comes with her own skin, so her tattoos carry over, and her hair takes the look’s colour, Light '
+            'Blonde, instead of coming out black. This is as close to Vicki as the save data allows (not tested on a '
+            'console yet). To change the hair, pick a colour at the Barber after writing the look, and to take '
+            'everything off again put Lucia’s own look back. Thanks to dari.anis for testing this with us and sticking '
+            'with it.'}
+# 1.63.0 (mandydecal; GitHub #424, EstVsq): the two skin decals Mandy's make-up carries (bdee046e and a28df068, a mark
+# on the right hand among them). The community Mandy save and the Lucia looks built on it (Mandy, Sexyy Red, Valentina,
+# Vicki and Nicole) draw them in the Face and make-up part, in the look records' face group, not as tattoo kits (their
+# role is 'decal'), so the Tattoos list never held them and no button took them off. They are a look's body decals of
+# exactly the kind the bald NPCs' are (LOOK_NOTES), so look_tattoos counts them the same way: the Tattoos list now
+# surfaces them and putting Lucia's own look back takes them off with the rest of the look. The looks still write them
+# unchanged, as the working saves confirmed them; nothing else about the written look changes.
+MAKEUP_DECALS = frozenset({'bdee046e', 'a28df068'})
+# 1.63.0 (vickidecal; GitHub #400/#424): Mandy's base also carries a body decal, d7ecebfc, in the look records' body
+# group (not the face), and the Mandy, Sexyy Red and Vicki looks built on the save write it (charlooksworn body/after;
+# test_mandysave_157 'shared'). The game's data gives it no role at all (ROLES.get is None, not even 'decal'), so
+# look_tattoos never listed it and no button took it off: on Lucia's body it rendered as a stray placeholder arm mark
+# that could not be removed. It is the same class as the make-up decals above (a Mandy-base decal that draws wrong on
+# Lucia), so fold it into LOOK_TATTOOS the same way: the Tattoos list now surfaces it and putting Lucia's own look back
+# takes it off with the rest of the body group. The looks still write it unchanged, as the working saves confirmed
+# them; nothing else about the written look changes. (Valentina and Nicole do not carry it.)
+BODY_DECALS = frozenset({'d7ecebfc'})
+LOOK_TATTOOS = frozenset(k for d in LOOK_NOTES.values() for k in d['tattoos']) | MAKEUP_DECALS | BODY_DECALS
 GEN_CACHE ={k: v.encode() for k, v in CC.entries().items()}
 # 1.59.0 (jasonlook): the game's own entries of a SAVE_LOOKS look's worn pieces, from its working save (charlooksworn
 # JASON, tools/gen_charlooksworn.py --jason): no rule of the built ones gives the Hulk save's head, brows or body decal
@@ -880,14 +921,26 @@ def _role(who, kit):
     return C.OWN[who].get(kit) or ROLES.get(kit)
 
 
-def skin_unsure(p):
-    """Whether a look's skin may not match its character in the game: a look of another character with skin kits of
-    its own (SKIN_ROLES), made from the game's data (not a working or community save's look, not 'own' or a story
-    disguise, not PROVEN). The page says SKIN_NOTE and offers 'ownSkin'."""
-    if p.get('cw') or p.get('id') == 'own' or p.get('src') in ('own', 'story', 'save', 'community') or proven(p):
+def own_skin_strips(p):
+    """Whether 'Keep the player's own skin' ('ownSkin', own_skin) would take another character's skin out of this
+    look: a look with skin kits of its own (SKIN_ROLES), whoever has confirmed it; never 'own' or a story disguise
+    (the player's own pieces). 1.63.0 (lucskintoggle, Discord thread 1582201662431297682, dari.anis): the toggle is
+    offered for a confirmed look too, as an opt-in that leaves the look's default output unchanged, not only for a
+    look nobody has proven (skin_unsure)."""
+    if p.get('id') == 'own' or p.get('src') in ('own', 'story'):
         return False
     own = C.OWN[p['who']]
     return any(ROLES.get(k) in SKIN_ROLES and k not in own for g in GROUPS for k, _ in p.get(g) or [])
+
+
+def skin_unsure(p):
+    """Whether a look's skin may not match its character in the game: a look of another character with skin kits of
+    its own (SKIN_ROLES), made from the game's data (not a working or community save's look, not 'own' or a story
+    disguise, not PROVEN). The page says SKIN_NOTE; the own-skin box defaults on for it (every confirmed look offers
+    it too since 1.63.0, own_skin_strips, but off)."""
+    if p.get('cw') or p.get('src') in ('save', 'community') or proven(p):
+        return False
+    return own_skin_strips(p)
 
 
 def own_skin(p):
@@ -1038,6 +1091,16 @@ def _brings(who, p):
     return _BRINGS[key]
 
 
+def dropped_keep(who, preset):
+    """The player's own kits this particular look does not keep (DROP_OWN_KEEP): a kit the look writes its own version
+    of, so the player's would sit beside it and the game draws the wrong one (Vicki's upper-body skin). Empty for every
+    other look, so nothing else changes. Also empty when the player ticked Keep the character's own skin (ownSkin): that
+    option keeps every own skin kit, so dropping one would contradict it and leave the player's skin out."""
+    if preset.get('ownSkin'):
+        return frozenset()
+    return DROP_OWN_KEEP.get((who, preset.get('id')), frozenset())
+
+
 def keeps_own(who, kit, preset):
     """Whether a look keeps this kit of the player's own in the look records (1.59.0, jasonlook; module docstring, THE
     PLAYER'S OWN SKIN STAYS): the skin overlays, make-up, body decals and tattoos (KEEP_ROLES), the eye caps and teeth
@@ -1052,7 +1115,7 @@ def keeps_own(who, kit, preset):
         return True
     if r in OWN_ONE:
         return r not in roles
-    if r in KEEP_ROLES or kit in OWN_KEEP[who]:
+    if (r in KEEP_ROLES or kit in OWN_KEEP[who]) and kit not in dropped_keep(who, preset):
         return True
     k = _bkind(who, kit)
     return k in OWN_BARBER[who] and k not in kinds
@@ -1064,8 +1127,11 @@ def look_group(who, kit, preset):
     was); since 1.59.0 every other look of another character too (keeps_own). 'own' and the story disguises (the
     player's own pieces, their own overlays among them) put back every kit of their groups, as before."""
     if preset.get('confirmed'):
-        if kit in KEEP_KITS or C.OWN[who].get(kit) in KEEP_ROLES:
+        r = C.OWN[who].get(kit)
+        if (kit in KEEP_KITS or r in KEEP_ROLES) and kit not in dropped_keep(who, preset):
             return None
+        if preset.get('ownSkin') and r in SKIN_ROLES:    # 1.63.0 (lucskintoggle): with the opt-in box, a confirmed
+            return None                                  # look keeps the player's own skin too, as keeps_own does
         return group_of(who, kit)
     g = group_of(who, kit)
     if g is None or preset.get('id') == 'own' or preset.get('src') in ('own', 'story'):
@@ -1391,8 +1457,8 @@ def _choice(who, c):
     if not parts:                     # a story face has no body: her own stays; the outfit part is a CW look's (or
         # a look's with LOOK_PIECES, 1.60.0) only
         raise fl.FeatureError('bad_request', who)
-    if c.get('ownSkin'):              # 1.60.0 (npcskin): the player's own skin, for a look whose skin is unsure only
-        if not skin_unsure(p):
+    if c.get('ownSkin'):              # 1.60.0 (npcskin): the player's own skin, for any look that brings another's
+        if not own_skin_strips(p):    # (1.63.0 lucskintoggle: a confirmed look too, an opt-in; off it writes as before)
             raise fl.FeatureError('bad_request', who)
         p = own_skin(p)               # (the parts stay the look's: a body of hands and feet only still gives hers back)
     if c.get('addPieces'):            # 1.62.0 (nikoraid): a recipe look's other pieces too, for a look with them only
@@ -2407,6 +2473,7 @@ def _short(p):
     kits = [k for k in p['outfit'] if k[1] in OUTFIT_STATES]
     return {'id': p['id'], 'name': p['name'], 'model': p['model'], 'src': 'gen', 'gen': True, 'kind': p['kind'],
             'faceOnly': bool(p.get('faceOnly')), 'tested': proven(p), **({'skinUnsure': True} if skin_unsure(p) else {}),
+            **({'ownSkin': True} if own_skin_strips(p) else {}),       # 1.63.0 (lucskintoggle): the box is offered
             'kits': {g: len(p[g]) for g in GROUPS}, 'parts': [g for g in GROUPS if p.get(g)],
             'outfit': {'kits': ' '.join(k if s == BASE else '%s.%s' % (k, s) for k, s in kits), 'label': 'cbe62f7c',
                        'flag': 0, 'allowUnwritten': True} if kits else None,
@@ -2508,6 +2575,7 @@ def read(b, lazy=False):
                                     'gen': bool(p.get('gen')), 'kind': p.get('kind') or 'cast',
                                     'faceOnly': bool(p.get('faceOnly')),
                                     **({'skinUnsure': True} if skin_unsure(p) else {}),
+                                    **({'ownSkin': True} if own_skin_strips(p) else {}),    # 1.63.0 (lucskintoggle)
                                     **({'fromSave': True} if p.get('community') else {}), **pieces_entry(p),
                                     **add_pieces_entry(p), **look_note(p)}, p))
     try:
@@ -2578,7 +2646,8 @@ def look_tattoos(who, recs):
     lists the parlours' and the catalogue's tattoos and the rows at the tattoo slot); putting the own look back takes
     them out with the rest of the look (the group 'body'), so the page points there. 1.61.0 (bones): and a look's
     tattoos that are body decals of its outfit (LOOK_TATTOOS: Bones', and Freddie's, Big Mike's, Dardan's and
-    Jermaine Dukes's skin decals). Read only."""
+    Jermaine Dukes's skin decals; 1.63.0 mandydecal, GitHub #424: Mandy's make-up decals MAKEUP_DECALS; 1.63.0
+    vickidecal, GitHub #400/#424: Mandy's base body decal BODY_DECALS). Read only."""
     return sorted({k for _, _, kits in recs for k, _ in kits or ()
                    if (ROLES.get(k) == 'tattoo' or k in LOOK_TATTOOS) and k not in C.OWN[who]})
 

@@ -94,8 +94,8 @@ class Data(unittest.TestCase):
         hand = {(p['who'], p['id']) for p in C.PRESETS}
         self.assertFalse(hand & set(ids))
         self.assertFalse({p['id'] for p in GEN} & {p['id'] for p in C.PRESETS})
-        models = [p['model'] for p in GEN if p['id'] not in NPC.HAIR]   # 1.62.0: a model's other hairstyles (gangpeds)
-        self.assertEqual(len(models), len(set(models)))
+        models = [p['model'] for p in GEN if p['id'] not in NPC.HAIR and p['id'] not in NPC.FACE]
+        self.assertEqual(len(models), len(set(models)))   # 1.62.0: a model's other hairstyles (gangpeds), dancer faces (npcwants)
         self.assertFalse(set(models) & set(HAND))
         for p in GEN:
             self.assertIn(p['kind'], ('cast', 'people'))
@@ -176,7 +176,7 @@ class Data(unittest.TestCase):
     def test_size(self):
         """A compact module (the size the research note gives), loaded only with Character looks."""
         size = (ROOT / 'engine' / 'charlooksnpc.py').stat().st_size
-        self.assertLess(size, 450_000)
+        self.assertLess(size, 460_000)              # 1.62.0 (npcwants): the 21 club dancer face looks (FACE_VARIANTS)
         app = (ROOT / 'engine' / 'app.py').read_text(encoding='utf-8')
         self.assertNotIn('import charlooksnpc', app)
         self.assertFalse(re.search(r'^import charlooks\b', app, re.M))
@@ -271,14 +271,17 @@ class Api(unittest.TestCase):
         self.assertFalse(any(p.get('gen') for w in L.WHO for p in lazy['presets'][w]))
         # 1.60.0 (nikolook): + Jason's kept copy's 'whole' (what Niko Bellic's recipe changes, for Put back byte for
         # byte: about 1 KB here, an empty cache entry as null; a game-written save's own cache entries, 15 to 30 KB)
-        self.assertLess(len(json.dumps(lazy)), 42_000)
+        # 1.63.0 (lucskintoggle): the 'ownSkin' flag is now carried on every look that brings another character's skin
+        # (the confirmed looks too, so the opt-in box is offered), a few hundred bytes more; budget raised to match.
+        self.assertLess(len(json.dumps(lazy)), 43_000)
         g = L.generated()
         for w in L.WHO:
             self.assertEqual([p for p in full['presets'][w] if p.get('gen')], g[w])
         x = next(p for p in g['lucia'] if p['id'] == 'ali')     # (Nicole until 1.59.1, now a community save's look)
         self.assertEqual(set(x), {'id', 'name', 'model', 'src', 'gen', 'kind', 'faceOnly', 'tested', 'kits', 'parts', 'outfit', 'left',
                                   'npcOnly',                     # 1.60.0 (npcslot): pieces only NPCs can wear, a count
-                                  'skinUnsure'})                 # 1.60.0 (npcskin): its skin may not match (Ali's has skin kits)
+                                  'skinUnsure',                  # 1.60.0 (npcskin): its skin may not match (Ali's has skin kits)
+                                  'ownSkin'})                    # 1.63.0 (lucskintoggle): the Keep own skin box is offered
         ali = L.PRESETS[('lucia', 'ali')]
         kits = [k if s == L.BASE else '%s.%s' % (k, s) for k, s in ali['outfit'] if s in L.OUTFIT_STATES]
         self.assertEqual(x['outfit']['kits'], ' '.join(kits))
