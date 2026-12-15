@@ -64,7 +64,7 @@
     ['cars', 'Cars and garages', 'Add, remove and customise cars, plates, police cars and garages.', 'car', 'garage', '', ['garage']],
     ['complete', '100% and trophies', 'The 100% checklist, collectibles, medals, missed events and trophies.', 'checklist', 'completion', '', ['completion', 'trophies']],
     ['people', 'Lucia and Jason', 'Skill levels, health, armour, criminal profile, relationship and the map.', 'world', 'world', '', ['world']],
-    ['extras', 'Extras', 'Forced looks, bulletproof cars, encounter resets, safety scan, Did it stick and the Save Vault (unofficial extras).', 'sparkles', 'extras', '', ['extras']],   // EXTRAS: ui/extras-main.js
+    ['extras', 'Extras', 'Forced looks, bulletproof cars, encounter resets, standout spawns, safety scan, Did it stick and the Save Vault (unofficial extras).', 'sparkles', 'extras', '', ['extras']],   // EXTRAS: ui/extras-main.js
     ['fix', 'Fix a problem', 'A stuck shop, a broken wardrobe, a hideout that won’t complete, money you can’t spend.', 'wrench', 'fix', '', []]];
   const MORE_TOOLS = ['missions', 'consumables', 'stats', 'teleport', 'trophies', 'all', 'data'];
   // weapon and vehicle pictures (art/pictures.js, from the art manifests; credited in the Credits view and art/CREDITS.md)
@@ -29032,7 +29032,7 @@
     ['Missions', [W_EDIT], 'story missions chapters chapter progress mission list done not played next up story percentage load menu', {tab: 'missions'}],
     ['Trophies', [W_EDIT], 'trophy trophies platinum awards', {tab: 'trophies'}],
     ['Profile awards', [W_EDIT, 'Trophies'], 'awards profile', {tab: 'trophies', find: 'Profile awards'}],
-    ['Extras', [W_EDIT], 'extras forced look nightwear game slot bulletproof windows run-flat tyres tires armor encounters cooldowns re-rob safety scan did it stick vault scout', {tab: 'extras'}],   // EXTRAS
+    ['Extras', [W_EDIT], 'extras forced look nightwear game slot bulletproof windows run-flat tyres tires armor encounters cooldowns re-rob safety scan did it stick vault scout standout spawn respawn hideout car just parked unregistered', {tab: 'extras'}],   // EXTRAS
     ['Fix a problem', [W_EDIT], 'repair broken stuck fix', {tab: 'fix'}]];
   // the problems players bring to Discord, in their words, each opening the tool or answer that fixes it (Fix a problem):
   // [problem, what to do, target]
