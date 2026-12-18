@@ -64,7 +64,7 @@ jobs:
             --hidden-import app --hidden-import money --hidden-import garlic --hidden-import savedit --hidden-import statnames ^
             --hidden-import extras_layer --hidden-import extras_cooldowns --hidden-import extras_temper --hidden-import extras_vault --hidden-import extras_scout ^
             --hidden-import extras_gameslots --hidden-import extras_phone --hidden-import extras_clock --hidden-import extras_compare --hidden-import extras_spec --hidden-import extras_tough ^
-            --hidden-import keepawake --hidden-import missions --hidden-import missionbios --hidden-import missionbios_gtabase --hidden-import privports --hidden-import vodka ^
+            --hidden-import keepawake --hidden-import givetools --hidden-import missions --hidden-import missionbios --hidden-import missionbios_gtabase --hidden-import privports --hidden-import vodka ^
             --hidden-import sqlite3 --hidden-import ipaddress --hidden-import select --hidden-import uuid --hidden-import hashlib ^
             --hidden-import tempfile --hidden-import argparse --hidden-import contextlib --hidden-import stat --hidden-import zipfile ^
             --hidden-import runpy --hidden-import urllib.parse ^
