@@ -10414,6 +10414,9 @@ LABELS = dict(SLOTS)
 NAME = {wd: n for n, x in NAMES.items() for wd in words(x)}
 GROUP = {wd: g for g, x in GROUPS.items() for wd in words(x)}
 
+import extras_snorkels  # noqa: E402  (Vice Versa: the 4x4s' full snorkel lists, as the game's shops sell them)
+extras_snorkels.apply(MODS, words, NAME)
+
 
 def slots(mh):
     """{suffix: {"options": (word, ...), "stock": (word, ...), "nullable": bool}} of a model, in SLOTS order; {} for
