@@ -10731,7 +10731,7 @@ class H(BaseHTTPRequestHandler):
                     return self._send(200, extras_compare.compare(slot_bytes(slot), slot_bytes(other)))
                 return self._send(200, extras_layer.read((q.get('what') or [''])[0], slot_bytes(slot)))
             except Exception as e:
-                code = str(e) if type(e).__name__ in ('FeatureError', 'LayerError', 'ValueError', 'ToolError', 'CodedError') else 'internal'
+                code = str(e) if type(e).__name__ in ('FeatureError', 'LayerError', 'StandoutError', 'ValueError', 'ToolError', 'CodedError') else 'internal'
                 return self._send(400 if code != 'internal' else 500, {'error': code[:80], 'detail': repr(e)[:300]})
         if path == '/api/mymods/hq':                   # EXPCODES' FORK: Import 3D models (mmhq.py): the import now, and what ui/mm-hq holds
             import mmhq

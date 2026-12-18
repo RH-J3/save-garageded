@@ -22,6 +22,7 @@ Everything in Save Garage, plus an **Extras** section in the editor:
 | Pickup tail lights | Puts one of the game's 14 tail light tints on a pickup (Caracara 4x4, Bison, Yosemite and others). | Xbox, several colours |
 | Compare two saves | Shows every value that differs between two of your saves. | Read only |
 | Clock lab, Tough lab | Research tools for time of day and health/armour values. | Experimental, untested |
+| Standout spawns | Put a gang hideout car back so the hideout can give it again, and park a standout as "just parked" (not owned), the way the game keeps a car you never registered. | Experimental, untested |
 | Forced looks | Puts one of your outfits into one of the game's own outfit slots (for example the nightwear it puts on you when you sleep). | Lucia's nightwear on Xbox; other slots untested |
 | Encounters and waits | Re-arms finished street encounters and ends gang or robbery spot waits. | Untested |
 | Xbox safety scan | Finds things known to freeze or be lost on a console (stuck bank money, levels past the cap) and offers fixes. | Read only |

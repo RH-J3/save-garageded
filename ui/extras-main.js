@@ -9,7 +9,7 @@
   const H = () => window.SGExtrasHost;
   const nf = new Intl.NumberFormat('en-US');
   const R = {sub: 'looks', file: null, data: {}, gsOk: false, gw: 'lucia', gsrc: '', cdOk: false, cdTimed: false, vault: null, vPick: [], recap: null, scout: null, scoutMsg: '', clock: null, clockMsg: '', recipe: '', recipeMsg: '', deep: null, deepMsg: ''};
-  const SUBS = [['looks', 'Forced looks', 'hanger'], ['encounters', 'Encounters and waits', 'refresh'], ['check', 'Check my save', 'check-circle'], ['vault', 'Compare, Vault and Scout', 'data'], ['tint', 'Pickup tail lights', 'car'], ['clock', 'Clock lab', 'time'], ['tough', 'Tough lab', 'health']];
+  const SUBS = [['looks', 'Forced looks', 'hanger'], ['encounters', 'Encounters and waits', 'refresh'], ['check', 'Check my save', 'check-circle'], ['vault', 'Compare, Vault and Scout', 'data'], ['tint', 'Pickup tail lights', 'car'], ['clock', 'Clock lab', 'time'], ['tough', 'Tough lab', 'health'], ['standouts', 'Standout spawns', 'car']];
   const UNDO = 'extras-gameslots-undo-v1', LOG = 'extras-sent-v1';
   const NIGHT = /pyjama|pajama|sleep|night|robe|slipper|lounge|bunny/i;
   const MONEY = {bank: 'Bank (BuckMe)', savings: 'Family Savings', stash: 'Bed stash', cash: 'Cash'};
@@ -50,7 +50,8 @@
     if (a.extras && typeof a.extras === 'object') d.extras = JSON.parse(JSON.stringify(a.extras));
   }
   const gsCount = g => g ? ['lucia', 'jason'].reduce((n, w) => n + ((g[w] || []).length), 0) : 0;
-  const rlKeys = d => ['cooldowns', 'clock', 'tough', 'spec'].filter(k => d.extras && d.extras[k]);
+  const soCount = so => so ? ['hideout', 'justParked', 'owned'].reduce((n, k) => n + ((so[k] || []).length), 0) : 0;
+  const rlKeys = d => ['cooldowns', 'clock', 'tough', 'spec', 'standouts'].filter(k => d.extras && d.extras[k] && (k !== 'standouts' || soCount(d.extras[k])));
   const count = d => gsCount(d.extrasGameSlots) + rlKeys(d).length;
   const list = d => ({...(gsCount(d.extrasGameSlots) ? {extrasGameSlots: {...JSON.parse(JSON.stringify(d.extrasGameSlots)), experimental: true}} : {}),
     ...(rlKeys(d).length ? {extras: JSON.parse(JSON.stringify(Object.fromEntries(rlKeys(d).map(k => [k, d.extras[k]]))))} : {})});
@@ -521,9 +522,38 @@
       ${list}
       <ol class="rx-steps"><li>Pick a bright tint (Cyan is easiest to see) and a pickup.</li><li>Press Save edits to this save and send it as usual.</li><li>Load the save, take the pickup out and look at the tail lights with the lights on, at night.</li><li>Make a manual save, get your saves again and open this card. If “tail lights now” lost the tint, the game took it off.</li><li>Check the result: tinted, no change, or the car won’t load.</li></ol>`);
   }
+  // ---- Standout spawns (extras_standouts.py, EXPERIMENTAL, not tested on a console). Save Garage 1.62.0 adds standouts
+  // only as owned cars and hasn't found where the game marks one taken. Hideout cars: the gang hideout item slot's
+  // taken flag back to false. Just parked: VehicleBitSets 32 -> 0x2000, the way the game parks a car it doesn't own.
+  const soDraft = () => { const d = draft(); return ((d.extras ||= {}).standouts ||= {experimental: true}); };
+  const soHas = (k, v) => ((((draft().extras || {}).standouts || {})[k]) || []).some(x => JSON.stringify(x) === JSON.stringify(v));
+  function standoutsHtml() {
+    const c = need('so', '/api/extras/read?what=standouts&file=' + f());
+    if (c === undefined) return loading();
+    if (!c || c.problem) return note('', `Can’t read this save${c && c.problem ? ` (${esc(c.problem)})` : ''}.`);
+    const hide = (c.hideout || {}).cars || [], cars = c.cars || [];
+    const hrow = x => { const v = {owner: x.owner, slot: x.slot}, on = soHas('hideout', v);
+      return `<li><div><b>${esc(x.place)}</b><small>${esc(x.item)}${x.gang ? ' · ' + esc(x.gang) : ''} · ${x.taken ? 'taken' : 'still there'}${x.cleared ? ' · hideout cleared' : ''}${x.recovering ? ' · restocking' : ''}</small></div>
+        ${x.taken ? `<button type="button" class="btn small${on ? '' : ' primary'}" data-ra="${on ? 'so-hide-off' : 'so-hide'}" data-k="${esc(JSON.stringify(v))}" ${R.soOk || on ? '' : 'disabled'}>${on ? `${ic('check')}Put back (undo)` : 'Put it back'}</button>` : '<span class="rx-tag rx-ok">Waiting there</span>'}</li>`; };
+    const crow = x => { const jp = soHas('justParked', x.key), ow = soHas('owned', x.key);
+      const btn = x.justParked ? `<button type="button" class="btn small${ow ? '' : ' primary'}" data-ra="${ow ? 'so-own-off' : 'so-own'}" data-k="${esc(x.key)}" ${R.soOk || ow ? '' : 'disabled'}>${ow ? `${ic('check')}Owned again (undo)` : 'Make it owned again'}</button>`
+        : x.canJustPark ? `<button type="button" class="btn small${jp ? '' : ' primary'}" data-ra="${jp ? 'so-park-off' : 'so-park'}" data-k="${esc(x.key)}" ${R.soOk || jp ? '' : 'disabled'}>${jp ? `${ic('check')}Just parked (undo)` : 'Make it just parked'}</button>`
+        : `<span class="rx-tag rx-warn">${x.parked ? 'Can’t change this one' : 'Not in a garage spot'}</span>`;
+      return `<li><div><b>${esc(x.standout || x.model)}</b><small>${x.justParked ? 'Just parked, not owned' : 'Owned'}${x.parked ? ' · garage spot ' + x.spot : ''} · ${esc(x.owner)}</small></div>${btn}</li>`; };
+    return card('Before you test', '', '', `${toggle('rx-so-ok', R.soOk, 'I made a copy first (this is untested)')}
+        <ol class="rx-steps"><li>Use a fresh manual save, not your main one.</li><li>Tick the box, pick one change below, then Save edits to this save and Send to Xbox.</li><li>Load it. For a hideout car, wait for the hideout to restock and go look. For just parked, take the car out and try to sell it.</li><li>Tell me what happened.</li></ol>`)
+      + card('Hideout cars', badge('exp'), 'Gang hideout cars you took. Put it back clears the “taken” mark so the hideout may give the car again when it restocks. Your money, stats and hideout progress stay.',
+        `${(c.hideout || {}).problem ? note('', `Can’t read the hideouts (${esc(c.hideout.problem)}).`) : ''}
+        <ul class="rx-list" role="list">${hide.map(hrow).join('') || '<li><p class="detail">No hideout cars seen in this save yet.</p></li>'}</ul>`)
+      + card('Just parked (not owned)', badge('exp'), 'Standouts in your garages. Just parked stores the car the way the game keeps a car you parked without registering it. The idea: take it out and sell it again.',
+        `${c.carsProblem ? note('', `Can’t read the garage (${esc(c.carsProblem)}).`) : ''}
+        <ul class="rx-list" role="list">${cars.map(crow).join('') || '<li><p class="detail">No standout in a garage in this save. Add one in Garage, Standout vehicles first.</p></li>'}</ul>`)
+      + card('Street standouts', '', 'Where the game marks a street standout as taken isn’t known yet. Use Compare two saves (Compare, Vault and Scout) with a save from before and after you take one, and send the file.', `<div class="row"><button type="button" class="btn small" data-ra="sub" data-k="vault">${ic('data')}Open Compare two saves</button></div>`);
+  }
+
   function panel(s) {
-    if (R.file !== s.file) { R.file = s.file; R.data = {}; R.gsOk = false; R.cdOk = false; R.recap = null; R.scout = null; R.clock = null; R.clockMsg = ''; R.recipeMsg = ''; R.deep = null; R.deepMsg = ''; R.vPick = []; R.arOk = false; R.tMsg = ''; R.tnOk = false; }
-    const body = {looks: () => looksHtml(s), encounters: encountersHtml, check: () => checkHtml(s), vault: vaultHtml, armor: () => armorHtml(s), tint: () => tintHtml(s), clock: () => clockHtml(s), tough: toughHtml}[R.sub] || (() => '');
+    if (R.file !== s.file) { R.file = s.file; R.data = {}; R.gsOk = false; R.cdOk = false; R.recap = null; R.scout = null; R.clock = null; R.clockMsg = ''; R.recipeMsg = ''; R.deep = null; R.deepMsg = ''; R.vPick = []; R.arOk = false; R.tMsg = ''; R.tnOk = false; R.soOk = false; }
+    const body = {looks: () => looksHtml(s), encounters: encountersHtml, check: () => checkHtml(s), vault: vaultHtml, armor: () => armorHtml(s), tint: () => tintHtml(s), clock: () => clockHtml(s), tough: toughHtml, standouts: standoutsHtml}[R.sub] || (() => '');
     return `<div class="rx"><div class="section-head"><h2>Extras</h2></div>
       <p class="detail">Extra tools in this unofficial version. Changes here join your other edits: press Save edits to this save, then send as usual.</p>
       <div class="row rx-subs" role="group" aria-label="Extras">${SUBS.map(([id, name, icon]) => `<button type="button" class="chip-btn" data-ra="sub" data-k="${id}" aria-pressed="${R.sub === id}">${ic(icon)}<span>${name}</span></button>`).join('')}</div>
@@ -571,6 +601,16 @@
       const d = draft(), c = ((d.extras ||= {}).cooldowns ||= {experimental: true});
       if (a === 'cd-fam') { c.families = 'all'; if (R.cdTimed) c.timed = true; } else c.groups = 'all';
       changed(a === 'cd-fam' ? 'Encounters set to re-arm.' : 'Place waits set to end.'); return;
+    }
+    if (a.startsWith('so-')) {
+      const [, kind, off] = a.split('-'), key = {hide: 'hideout', park: 'justParked', own: 'owned'}[kind], v = kind === 'hide' ? JSON.parse(k) : k;
+      if (!key || (!off && !R.soOk)) return;
+      const so = soDraft(), same = x => JSON.stringify(x) === JSON.stringify(v);
+      so[key] = (so[key] || []).filter(x => !same(x));
+      if (!off) so[key].push(v);
+      if (!soCount(so)) delete draft().extras.standouts;
+      if (off) { H().redraw(); return; }
+      changed(kind === 'hide' ? 'Hideout car set to come back.' : kind === 'park' ? 'Set to just parked.' : 'Set to owned again.'); return;
     }
     if (a === 'cd-undo') { const d = draft(); if (d.extras) delete d.extras.cooldowns; H().redraw(); return; }
     if (a === 'fix') { const x = (R.scan || [])[+b.dataset.i]; if (x) { fix(x); changed('Fix added.'); } return; }
@@ -665,6 +705,7 @@
     else if (t.id === 'rx-tn-ok') R.tnOk = t.checked; else if (t.id === 'rx-tn-w') R.tw = t.value;
     else if (t.id.startsWith('rx-arg-')) { const g = t.id.slice(7); R.arG = t.checked ? [...new Set([...(R.arG || []), g])] : (R.arG || []).filter(x => x !== g); }
     else if (t.id === 'rx-cmp-a' || t.id === 'rx-cmp-b') { R[t.id === 'rx-cmp-a' ? 'cmpA' : 'cmpB'] = t.value; R.cmp = null; }
+    else if (t.id === 'rx-so-ok') R.soOk = t.checked;
     else if (t.id === 'rx-cd-ok') R.cdOk = t.checked; else if (t.id === 'rx-cd-timed') R.cdTimed = t.checked; else return;
     H().redraw();
   });
